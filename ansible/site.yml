@@ -1,0 +1,35 @@
+---
+# Orden estricto de despliegue para respetar dependencias entre servicios
+
+# 1. Sede Xalapa (DNS, OpenLDAP y Keycloak deben levantarse primero)
+- name: 1. Configurar Sede Xalapa - Corporativo (Integrante A)
+  hosts: xalapa
+  become: yes
+  roles:
+    - xalapa_base
+
+# 2. Sede Coatepec (Correo Postfix/Dovecot y Almacenamiento RAID/NAS)
+- name: 2. Configurar Sede Coatepec - Correo y NAS (Integrante B)
+  hosts: coatepec
+  become: yes
+  roles:
+    - coatepec_srv
+
+# 3. Portal en la Nube y Nodo Windows Server 2025
+- name: 3. Configurar Portal en Nube (Integrante C)
+  hosts: nube
+  become: yes
+  roles:
+    - nube_portal
+
+- name: 4. Configurar Windows Server 2025 Córdoba (Integrante C)
+  hosts: cordoba_windows
+  roles:
+    - cordoba_win
+
+# 4. Monitoreo Zabbix al final (cuando todos los hosts y el correo ya existen)
+- name: 5. Configurar Zabbix Córdoba (Integrante C)
+  hosts: cordoba_mon
+  become: yes
+  roles:
+    - cordoba_mon
