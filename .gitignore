@@ -1,0 +1,26 @@
+# Secretos, llaves y contraseñas (PROHIBIDO subir al repositorio)
+*.pem
+*.key
+.vault_pass
+secrets*
+*password*
+*.env
+
+# Archivos de estado y caché de Terraform / OpenTofu
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Imágenes de máquinas virtuales y discos pesados
+*.qcow2
+*.vmdk
+*.vdi
+*.ova
+*.ovf
+*.iso
+
+# Archivos temporales de Python y Ansible
+__pycache__/
+*.pyc
+*.retry
