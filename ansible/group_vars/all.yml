@@ -1,0 +1,29 @@
+---
+# Variables globales compartidas entre todas las sedes
+dominio: "sierraverde.test"
+ldap_base_dn: "dc=sierraverde,dc=test"
+ldap_uri: "ldap://10.10.10.10"
+dns_server_ip: "10.10.10.10"
+keycloak_url: "http://10.10.10.10:8080"
+mail_server_ip: "10.10.20.10"
+nas_server_ip: "10.10.20.10"
+zabbix_server_ip: "10.10.30.20"
+portal_nube_ip: "10.10.40.10"
+
+# Usuarios de prueba obligatorios
+usuarios_prueba:
+  - uid: "admin.ti"
+    nombre: "Administrador"
+    apellido: "TI"
+    correo: "admin.ti@sierraverde.test"
+    ou: "Xalapa"
+  - uid: "operador.lotes"
+    nombre: "Operador"
+    apellido: "Lotes"
+    correo: "operador.lotes@sierraverde.test"
+    ou: "Coatepec"
+  - uid: "auditor.sv"
+    nombre: "Auditor"
+    apellido: "SierraVerde"
+    correo: "auditor.sv@sierraverde.test"
+    ou: "Cordoba"
