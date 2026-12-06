@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Restaura la BD del portal de trazabilidad desde el NAS o desde Azure Blob.
+#
+# Uso:
+#   restaurar_trazabilidad.sh [opciones] [ARCHIVO|ultimo]
+# Opciones:
+#   --nube           descargar el respaldo desde Azure Blob (si el NAS no lo tiene)
+#   --bd NOMBRE      BD destino (por defecto la del portal: {{ respaldo_db_nombre }})
+#   --listar         solo listar respaldos disponibles (NAS y nube)
+#   --si             no pedir confirmación (para el runbook/simulacro)
+#
+# Ejemplos:
+#   restaurar_trazabilidad.sh --listar
+#   restaurar_trazabilidad.sh --si ultimo
+#   restaurar_trazabilidad.sh --nube --si ultimo
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source /etc/nexo/respaldo_bd.conf
+
+DESDE_NUBE="no"; CONFIRMAR="si"; LISTAR="no"; BD_DESTINO="$BD_NOMBRE"; ORIGEN="ultimo"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --nube) DESDE_NUBE="si" ;;
+    --si) CONFIRMAR="no" ;;
+    --listar) LISTAR="si" ;;
+    --bd) shift; BD_DESTINO="${1:?falta el nombre de la BD}" ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    *) ORIGEN="$1" ;;
+  esac
+  shift
+done
+
+log() { logger -t restaurar_trazabilidad -- "$*"; printf '%s %s\n' "$(date -Is)" "$*"; }
+
+if [ "$LISTAR" = "si" ]; then
+  echo "== Respaldos en el NAS ($DESTINO) =="
+  ls -1t "$DESTINO"/trazabilidad_*.sql.gz 2>/dev/null || echo "(ninguno)"
+  if [ "$NUBE_HABILITADA" = "si" ]; then
+    echo "== Respaldos en Azure Blob ($NUBE_DESTINO) =="
+    rclone lsf "$NUBE_DESTINO" --include 'trazabilidad_*.sql.gz' | sort -r || echo "(sin acceso)"
+  fi
+  exit 0
+fi
+
+TRABAJO="$(mktemp -d)"
+trap 'rm -rf "$TRABAJO"' EXIT
+
+# 1) Ubicar el archivo
+if [ "$DESDE_NUBE" = "si" ]; then
+  [ "$NUBE_HABILITADA" = "si" ] || { log "ERROR: la nube no está configurada"; exit 1; }
+  if [ "$ORIGEN" = "ultimo" ]; then
+    ORIGEN="$(rclone lsf "$NUBE_DESTINO" --include 'trazabilidad_*.sql.gz' | sort | tail -n 1)"
+    [ -n "$ORIGEN" ] || { log "ERROR: no hay respaldos en la nube"; exit 1; }
+  fi
+  NOMBRE="$(basename "$ORIGEN")"
+  log "Descargando $NOMBRE desde $NUBE_DESTINO"
+  rclone copy "$NUBE_DESTINO" "$TRABAJO" --include "$NOMBRE" --include "${NOMBRE}.sha256"
+  ARCHIVO="$TRABAJO/$NOMBRE"
+else
+  if [ "$ORIGEN" = "ultimo" ]; then
+    # shellcheck disable=SC2012
+    ARCHIVO="$(ls -1t "$DESTINO"/trazabilidad_*.sql.gz 2>/dev/null | head -n 1 || true)"
+    [ -n "$ARCHIVO" ] || { log "ERROR: no hay respaldos en el NAS; usa --nube"; exit 1; }
+  elif [ -f "$ORIGEN" ]; then
+    ARCHIVO="$ORIGEN"
+  else
+    ARCHIVO="$DESTINO/$(basename "$ORIGEN")"
+  fi
+fi
+[ -f "$ARCHIVO" ] || { log "ERROR: no existe $ARCHIVO"; exit 1; }
+
+# 2) Verificar integridad
+if [ -f "${ARCHIVO}.sha256" ]; then
+  ( cd "$(dirname "$ARCHIVO")" && sha256sum -c "$(basename "$ARCHIVO").sha256" )
+else
+  log "AVISO: sin archivo .sha256; solo se prueba gzip"
+fi
+gzip -t "$ARCHIVO"
+
+# 3) Confirmar
+echo "Se restaurará: $ARCHIVO"
+echo "Destino: $MOTOR ${BD_DESTINO}@${BD_HOST}:${BD_PUERTO} (los objetos existentes se reemplazan)"
+if [ "$CONFIRMAR" = "si" ]; then
+  read -r -p "Escribe RESTAURAR para continuar: " resp
+  [ "$resp" = "RESTAURAR" ] || { echo "Cancelado"; exit 1; }
+fi
+
+# 4) Restaurar
+INICIO="$(date +%s)"
+log "Restaurando $(basename "$ARCHIVO") en ${BD_DESTINO}"
+case "$MOTOR" in
+  postgresql)
+    gunzip -c "$ARCHIVO" | PGPASSFILE=/root/.pgpass psql -v ON_ERROR_STOP=1 -q \
+      -h "$BD_HOST" -p "$BD_PUERTO" -U "$BD_USUARIO" -d "$BD_DESTINO" >/dev/null
+    TABLAS="$(PGPASSFILE=/root/.pgpass psql -At -h "$BD_HOST" -p "$BD_PUERTO" -U "$BD_USUARIO" -d "$BD_DESTINO" \
+      -c "select count(*) from information_schema.tables where table_schema='public'")"
+    ;;
+  mariadb)
+    gunzip -c "$ARCHIVO" | mariadb --defaults-extra-file=/etc/nexo/mariadb_respaldo.cnf "$BD_DESTINO"
+    TABLAS="$(mariadb --defaults-extra-file=/etc/nexo/mariadb_respaldo.cnf -N -e \
+      "select count(*) from information_schema.tables where table_schema='${BD_DESTINO}'")"
+    ;;
+  *) log "ERROR: motor desconocido: $MOTOR"; exit 1 ;;
+esac
+DURACION=$(( $(date +%s) - INICIO ))
+date +%s > /var/lib/nexo/restauracion_ok
+log "Restauración terminada en ${DURACION}s; tablas en ${BD_DESTINO}: ${TABLAS}"

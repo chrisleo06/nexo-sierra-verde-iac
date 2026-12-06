@@ -1,0 +1,110 @@
+# {{ ansible_managed }}
+# Dovecot 2.4 (Debian 13) - configuración completa en un solo archivo.
+# No usa conf.d/ para evitar mezclar la sintaxis 2.3 con la 2.4.
+dovecot_config_version = 2.4.1
+dovecot_storage_version = 2.4.1
+
+protocols {
+  imap = yes
+  lmtp = yes
+}
+
+# ---------- Buzones (todos propiedad de vmail) ----------
+mail_uid = vmail
+mail_gid = vmail
+first_valid_uid = {{ correo_vmail_uid }}
+last_valid_uid = {{ correo_vmail_uid }}
+mail_home = {{ correo_vmail_dir }}/%{user | domain}/%{user | username}
+mail_driver = maildir
+mail_path = ~/Maildir
+
+namespace inbox {
+  inbox = yes
+  separator = /
+  mailbox Drafts {
+    special_use = \Drafts
+    auto = subscribe
+  }
+  mailbox Sent {
+    special_use = \Sent
+    auto = subscribe
+  }
+  mailbox Trash {
+    special_use = \Trash
+    auto = subscribe
+  }
+  mailbox Junk {
+    special_use = \Junk
+    auto = subscribe
+  }
+}
+
+# ---------- TLS ----------
+ssl = required
+ssl_server_cert_file = {{ correo_tls_dir }}/correo.crt
+ssl_server_key_file = {{ correo_tls_dir }}/correo.key
+ssl_min_protocol = TLSv1.2
+
+# ---------- Autenticación ----------
+auth_mechanisms = plain login
+auth_allow_cleartext = no
+auth_username_format = %{user | lower}
+
+{% if coatepec_auth_efectivo == 'ldap' %}
+# Modo LDAP: el usuario se busca en OpenLDAP de Xalapa y Dovecot hace bind con su contraseña
+ldap_uris = {{ ldap_uri }}
+ldap_auth_dn = {{ ldap_lector_dn }}
+ldap_auth_dn_password = {{ ldap_lector_password }}
+ldap_base = {{ ldap_base_dn }}
+
+passdb ldap {
+  passdb_ldap_bind = yes
+  passdb_ldap_filter = {{ ldap_filtro_usuario }}
+}
+{% else %}
+# Modo local: archivo generado por Ansible desde usuarios_prueba + vault
+passdb passwd-file {
+  passwd_file_path = /etc/dovecot/usuarios
+}
+{% endif %}
+
+# Postfix ya valida qué buzones existen; aquí solo se fija dueño y ruta
+userdb static {
+  fields {
+    uid = vmail
+    gid = vmail
+    home = {{ correo_vmail_dir }}/%{user | domain}/%{user | username}
+  }
+  userdb_static_allow_all_users = yes
+}
+
+# ---------- Servicios ----------
+service imap-login {
+  inet_listener imap {
+    port = 0
+  }
+  inet_listener imaps {
+    port = 993
+    ssl = yes
+  }
+}
+
+# Entrega desde Postfix
+service lmtp {
+  unix_listener /var/spool/postfix/private/dovecot-lmtp {
+    mode = 0600
+    user = postfix
+    group = postfix
+  }
+}
+
+# SASL para el envío autenticado de Postfix (puerto 587)
+service auth {
+  unix_listener /var/spool/postfix/private/auth {
+    mode = 0660
+    user = postfix
+    group = postfix
+  }
+}
+
+log_path = syslog

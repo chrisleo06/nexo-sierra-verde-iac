@@ -1,2 +1,47 @@
 ---
-# Pendiente: tareas de correo Postfix/Dovecot, RAID y NAS
+# Rol coatepec_srv - punto de entrada.
+# Orden: secretos -> base -> RAID -> NAS -> correo -> DNS -> respaldos -> Zabbix -> firewall
+
+- name: Cargar secretos del rol (vars/vault.yml cifrado con ansible-vault)
+  ansible.builtin.include_vars:
+    file: vault.yml
+  when: (role_path ~ '/vars/vault.yml') is file
+  tags: [siempre]
+
+- name: Validar secretos y variables obligatorias
+  ansible.builtin.import_tasks: validar.yml
+  tags: [siempre]
+
+- name: Configuración base del servidor
+  ansible.builtin.import_tasks: base.yml
+  tags: [base]
+
+- name: Arreglo RAID por software
+  ansible.builtin.import_tasks: raid.yml
+  tags: [raid]
+
+- name: NAS (Samba + NFS)
+  ansible.builtin.import_tasks: nas.yml
+  tags: [nas]
+
+- name: Correo (Postfix + Dovecot + OpenDKIM)
+  ansible.builtin.import_tasks: correo.yml
+  tags: [correo]
+
+- name: Registros DNS del correo en Xalapa
+  ansible.builtin.import_tasks: dns.yml
+  tags: [correo, dns]
+
+- name: Respaldos de la BD de trazabilidad
+  ansible.builtin.import_tasks: respaldos.yml
+  tags: [respaldos]
+
+- name: Agente Zabbix
+  ansible.builtin.import_tasks: zabbix.yml
+  when: zabbix_agente_habilitado | bool
+  tags: [zabbix]
+
+- name: Firewall nftables
+  ansible.builtin.import_tasks: firewall.yml
+  when: firewall_habilitado | bool
+  tags: [firewall]

@@ -1,0 +1,48 @@
+---
+- name: Carpeta de scripts de monitoreo
+  ansible.builtin.file:
+    path: /usr/local/lib/nexo
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Script de monitoreo de la sede (RAID, respaldos, cola de correo)
+  ansible.builtin.template:
+    src: zbx_coatepec.sh.j2
+    dest: /usr/local/lib/nexo/zbx_coatepec.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configuración del agente Zabbix (activo + pasivo hacia cor-mon01)
+  ansible.builtin.template:
+    src: zabbix_agentd.conf.j2
+    dest: /etc/zabbix/zabbix_agentd.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar zabbix-agent
+
+- name: Carpeta de parámetros adicionales del agente
+  ansible.builtin.file:
+    path: /etc/zabbix/zabbix_agentd.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Elementos personalizados de la sede Coatepec
+  ansible.builtin.template:
+    src: zabbix-nexo-coatepec.conf.j2
+    dest: /etc/zabbix/zabbix_agentd.conf.d/nexo_coatepec.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar zabbix-agent
+
+- name: Agente Zabbix activo
+  ansible.builtin.systemd_service:
+    name: zabbix-agent
+    enabled: true
+    state: started

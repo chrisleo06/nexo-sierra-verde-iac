@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Alias de {{ correo_dominio }} -> buzón real
+{% for alias, destino in correo_alias | dictsort %}
+{{ alias }}@{{ correo_dominio }}	{{ destino }}@{{ correo_dominio }}
+{% endfor %}

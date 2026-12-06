@@ -1,0 +1,120 @@
+---
+- name: Verificar que los discos del RAID existen
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ raid_discos }}"
+  register: raid_stat_discos
+
+- name: Detener si falta algún disco del RAID
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isblk
+    fail_msg: "No existe el disco {{ item.item }}. La VM debe tener los discos extra (ver aprovisionamiento/local/virtualbox)."
+    quiet: true
+  loop: "{{ raid_stat_discos.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Consultar si el arreglo ya está activo
+  ansible.builtin.command: "mdadm --detail {{ raid_dispositivo }}"
+  register: raid_detalle
+  changed_when: false
+  failed_when: false
+
+- name: Intentar ensamblar un arreglo existente (discos que ya traen metadatos RAID)
+  ansible.builtin.command: "mdadm --assemble {{ raid_dispositivo }} {{ raid_discos | join(' ') }}"
+  register: raid_ensamblar
+  when: raid_detalle.rc != 0
+  changed_when: raid_ensamblar.rc == 0
+  failed_when: false
+
+- name: Revisar firmas previas en los discos antes de crear el arreglo
+  ansible.builtin.command: "wipefs --no-act --noheadings {{ item }}"
+  loop: "{{ raid_discos }}"
+  register: raid_firmas
+  changed_when: false
+  when:
+    - raid_detalle.rc != 0
+    - raid_ensamblar.rc | default(1) != 0
+
+- name: Detener si los discos tienen datos (protección contra borrado accidental)
+  ansible.builtin.fail:
+    msg: >-
+      Los discos {{ raid_discos }} tienen firmas de sistemas de archivos o particiones.
+      Si es seguro borrarlos, ejecuta con -e raid_forzar_creacion=true
+  when:
+    - raid_detalle.rc != 0
+    - raid_ensamblar.rc | default(1) != 0
+    - not (raid_forzar_creacion | bool)
+    - raid_firmas.results | map(attribute='stdout', default='') | select('ne', '') | list | length > 0
+
+- name: Limpiar firmas de los discos (solo con raid_forzar_creacion=true)
+  ansible.builtin.command: "wipefs --all {{ item }}"
+  loop: "{{ raid_discos }}"
+  when:
+    - raid_detalle.rc != 0
+    - raid_ensamblar.rc | default(1) != 0
+    - raid_forzar_creacion | bool
+  changed_when: true
+
+- name: Crear el arreglo RAID {{ raid_nivel }}  # noqa: risky-shell-pipe
+  # 'yes |' responde la confirmación de mdadm; no se usa pipefail a propósito
+  ansible.builtin.shell: >-
+    yes | mdadm --create {{ raid_dispositivo }}
+    --level={{ raid_nivel }}
+    --raid-devices={{ raid_discos | length }}
+    --metadata=1.2 --run
+    {{ raid_discos | join(' ') }}
+  when:
+    - raid_detalle.rc != 0
+    - raid_ensamblar.rc | default(1) != 0
+  changed_when: true
+
+- name: Crear sistema de archivos ext4 en el arreglo
+  community.general.filesystem:
+    fstype: ext4
+    dev: "{{ raid_dispositivo }}"
+    opts: "-L nas_coatepec"
+
+- name: Obtener la definición del arreglo para mdadm.conf
+  ansible.builtin.command: "mdadm --detail --brief {{ raid_dispositivo }}"
+  register: raid_brief
+  changed_when: false
+
+- name: Registrar el arreglo en /etc/mdadm/mdadm.conf
+  ansible.builtin.lineinfile:
+    path: /etc/mdadm/mdadm.conf
+    regexp: '^ARRAY\s+{{ raid_dispositivo | regex_escape }}\s'
+    line: "{{ raid_brief.stdout_lines | select('match', '^ARRAY') | first }}"
+    create: true
+    mode: "0644"
+  notify: Actualizar initramfs
+
+- name: Enviar las alertas de mdadm al correo de root (alias a admin.ti)
+  ansible.builtin.lineinfile:
+    path: /etc/mdadm/mdadm.conf
+    regexp: '^MAILADDR'
+    line: "MAILADDR root"
+    create: true
+    mode: "0644"
+
+- name: Obtener UUID del sistema de archivos del arreglo
+  ansible.builtin.command: "blkid -s UUID -o value {{ raid_dispositivo }}"
+  register: raid_uuid
+  changed_when: false
+
+- name: Montar el arreglo de forma persistente en {{ nas_raiz }}
+  ansible.posix.mount:
+    path: "{{ nas_raiz }}"
+    src: "UUID={{ raid_uuid.stdout }}"
+    fstype: ext4
+    opts: "defaults,nofail"
+    state: mounted
+
+- name: Monitor de mdadm activo
+  ansible.builtin.systemd_service:
+    name: mdmonitor
+    enabled: true
+    state: started
+  failed_when: false

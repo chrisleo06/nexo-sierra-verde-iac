@@ -1,0 +1,9 @@
+---
+# Colecciones que usa el rol coatepec_srv.
+# Instalar en la máquina de control:  ansible-galaxy collection install -r ansible/roles/coatepec_srv/collections.yml
+# (Si instalaste el paquete completo "ansible" ya vienen incluidas.)
+collections:
+  - name: community.general
+    version: ">=8.0.0"
+  - name: ansible.posix
+    version: ">=1.5.0"

@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: "Integrante B - Sede Coatepec"
+  description: "Correo (Postfix/Dovecot/OpenDKIM), RAID mdadm, NAS Samba/NFS y respaldos - Grupo Sierra Verde"
+  license: "MIT"
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+dependencies: []

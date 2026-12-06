@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+# Postfix consulta en OpenLDAP (Xalapa) si un buzón existe
+server_host = {{ ldap_uri }}
+version = 3
+search_base = {{ ldap_base_dn }}
+scope = sub
+bind = yes
+bind_dn = {{ ldap_lector_dn }}
+bind_pw = {{ ldap_lector_password }}
+query_filter = {{ ldap_filtro_buzon }}
+result_attribute = mail
+result_format = %d/%u/

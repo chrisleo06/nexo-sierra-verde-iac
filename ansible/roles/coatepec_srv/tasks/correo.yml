@@ -1,0 +1,223 @@
+---
+# ---------- Usuario y almacenamiento de buzones ----------
+- name: Grupo vmail
+  ansible.builtin.group:
+    name: vmail
+    gid: "{{ correo_vmail_uid }}"
+
+- name: Usuario vmail (dueño de todos los buzones)
+  ansible.builtin.user:
+    name: vmail
+    uid: "{{ correo_vmail_uid }}"
+    group: vmail
+    home: "{{ correo_vmail_dir }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+
+- name: Carpeta de buzones
+  ansible.builtin.file:
+    path: "{{ correo_vmail_dir }}"
+    state: directory
+    owner: vmail
+    group: vmail
+    mode: "0750"
+
+# ---------- Certificado TLS autofirmado ----------
+- name: Carpeta de certificados
+  ansible.builtin.file:
+    path: "{{ correo_tls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Certificado TLS autofirmado del servidor de correo (solo si no existe)
+  ansible.builtin.command: >-
+    openssl req -x509 -newkey rsa:2048 -nodes
+    -days {{ correo_tls_dias }}
+    -subj "/O=Grupo Sierra Verde/CN={{ coatepec_fqdn }}"
+    -addext "subjectAltName=DNS:{{ coatepec_fqdn }},DNS:mail.{{ correo_dominio }}"
+    -keyout {{ correo_tls_dir }}/correo.key
+    -out {{ correo_tls_dir }}/correo.crt
+  args:
+    creates: "{{ correo_tls_dir }}/correo.crt"
+  notify:
+    - Reiniciar postfix
+    - Reiniciar dovecot
+
+- name: Permisos de la llave TLS
+  ansible.builtin.file:
+    path: "{{ correo_tls_dir }}/correo.key"
+    owner: root
+    group: root
+    mode: "0600"
+
+# ---------- OpenDKIM ----------
+- name: Carpeta de llaves DKIM
+  ansible.builtin.file:
+    path: "/etc/opendkim/keys/{{ correo_dominio }}"
+    state: directory
+    owner: opendkim
+    group: opendkim
+    mode: "0750"
+
+- name: Generar llave DKIM (solo la primera vez; nunca se sube al repositorio)
+  ansible.builtin.command: >-
+    opendkim-genkey -b {{ dkim_bits }} -h sha256 -r
+    -s {{ dkim_selector }} -d {{ correo_dominio }}
+    -D /etc/opendkim/keys/{{ correo_dominio }}
+  args:
+    creates: "/etc/opendkim/keys/{{ correo_dominio }}/{{ dkim_selector }}.private"
+  notify: Reiniciar opendkim
+
+- name: Permisos de la llave privada DKIM
+  ansible.builtin.file:
+    path: "/etc/opendkim/keys/{{ correo_dominio }}/{{ dkim_selector }}.private"
+    owner: opendkim
+    group: opendkim
+    mode: "0600"
+
+- name: Hosts internos que firman con DKIM
+  ansible.builtin.copy:
+    dest: /etc/opendkim/TrustedHosts
+    content: |
+      127.0.0.1
+      ::1
+      {{ red_laboratorio }}
+      {{ coatepec_fqdn }}
+    owner: root
+    group: opendkim
+    mode: "0640"
+  notify: Reiniciar opendkim
+
+- name: Configuración de OpenDKIM
+  ansible.builtin.template:
+    src: opendkim.conf.j2
+    dest: /etc/opendkim.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar opendkim
+
+- name: Obtener llave pública DKIM en base64 (para el registro TXT)
+  ansible.builtin.shell: >-
+    set -o pipefail &&
+    openssl rsa -in /etc/opendkim/keys/{{ correo_dominio }}/{{ dkim_selector }}.private
+    -pubout -outform DER 2>/dev/null | base64 -w0
+  args:
+    executable: /bin/bash
+  register: dkim_publica
+  changed_when: false
+
+- name: Registros DNS del correo (copia local de referencia y evidencia)
+  ansible.builtin.template:
+    src: registros_dns.inc.j2
+    dest: /etc/opendkim/registros_dns_coatepec.txt
+    owner: root
+    group: root
+    mode: "0644"
+
+# ---------- Dovecot 2.4 (IMAP + LMTP + SASL para Postfix) ----------
+- name: Archivo de usuarios de Dovecot (modo local)
+  ansible.builtin.template:
+    src: dovecot-usuarios.j2
+    dest: /etc/dovecot/usuarios
+    owner: root
+    group: dovecot
+    mode: "0640"
+  no_log: true
+  notify: Recargar dovecot
+
+- name: Configuración completa de Dovecot 2.4 (validada con doveconf)
+  ansible.builtin.template:
+    src: dovecot.conf.j2
+    dest: /etc/dovecot/dovecot.conf
+    owner: root
+    group: dovecot
+    mode: "0640"
+    validate: "doveconf -n -c %s"
+  notify: Reiniciar dovecot
+
+# ---------- Postfix ----------
+- name: Configuración principal de Postfix
+  ansible.builtin.template:
+    src: postfix-main.cf.j2
+    dest: /etc/postfix/main.cf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar postfix
+
+- name: Servicio submission (587) con autenticación y TLS en master.cf
+  ansible.builtin.blockinfile:
+    path: /etc/postfix/master.cf
+    marker: "# {mark} NEXO submission (rol coatepec_srv)"
+    block: |
+      submission inet n       -       y       -       -       smtpd
+        -o syslog_name=postfix/submission
+        -o smtpd_tls_security_level=encrypt
+        -o smtpd_sasl_auth_enable=yes
+        -o smtpd_tls_auth_only=yes
+        -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+        -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
+        -o milter_macro_daemon_name=ORIGINATING
+  notify: Reiniciar postfix
+
+- name: Buzones válidos del dominio (lista estática desde usuarios_prueba)
+  ansible.builtin.template:
+    src: postfix-vmailbox.j2
+    dest: /etc/postfix/vmailbox
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Postmap vmailbox
+
+- name: Alias del dominio (alertas, postmaster, root...)
+  ansible.builtin.template:
+    src: postfix-virtual.j2
+    dest: /etc/postfix/virtual
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Postmap virtual
+
+- name: Consulta LDAP de buzones (modo ldap)
+  ansible.builtin.template:
+    src: postfix-ldap-buzones.cf.j2
+    dest: /etc/postfix/ldap-buzones.cf
+    owner: root
+    group: postfix
+    mode: "0640"
+  when: coatepec_auth_efectivo == 'ldap'
+  no_log: true
+  notify: Reiniciar postfix
+
+- name: Quitar consulta LDAP si el modo no es ldap
+  ansible.builtin.file:
+    path: /etc/postfix/ldap-buzones.cf
+    state: absent
+  when: coatepec_auth_efectivo != 'ldap'
+  notify: Reiniciar postfix
+
+- name: Correo local de root hacia admin.ti
+  ansible.builtin.lineinfile:
+    path: /etc/aliases
+    regexp: '^root:'
+    line: "root: {{ correo_alias.root | default('admin.ti') }}@{{ correo_dominio }}"
+    create: true
+    mode: "0644"
+  notify: Regenerar aliases
+
+- name: Ejecutar ahora los postmap/newaliases pendientes (Postfix los necesita al arrancar)
+  ansible.builtin.meta: flush_handlers
+
+- name: Servicios de correo activos
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - opendkim
+    - dovecot
+    - postfix

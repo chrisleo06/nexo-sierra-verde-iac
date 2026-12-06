@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+# Datos de conexión a la BD del portal de trazabilidad (la contraseña está
+# en /root/.pgpass o /etc/nexo/mariadb_respaldo.cnf, nunca aquí).
+MOTOR="{{ respaldo_db_motor }}"
+BD_HOST="{{ respaldo_db_host }}"
+BD_PUERTO="{{ respaldo_db_puerto }}"
+BD_NOMBRE="{{ respaldo_db_nombre }}"
+BD_USUARIO="{{ respaldo_db_usuario }}"
+DESTINO="{{ respaldo_dir }}/trazabilidad"
+RETENCION_DIAS="{{ respaldo_retencion_dias }}"
+NUBE_HABILITADA="{{ 'si' if (respaldo_nube_habilitado | bool and respaldo_blob_sas_url | length > 0) else 'no' }}"
+NUBE_DESTINO="blob:{{ respaldo_blob_contenedor }}/{{ respaldo_blob_carpeta }}"

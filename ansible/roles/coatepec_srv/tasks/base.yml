@@ -1,0 +1,71 @@
+---
+- name: Fijar nombre del host
+  ansible.builtin.hostname:
+    name: "{{ coatepec_hostname }}"
+
+- name: Registrar los hosts del contrato en /etc/hosts (funciona aunque el DNS de Xalapa no esté listo)
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} NEXO contrato de red (rol coatepec_srv)"
+    block: |
+      {% for h in groups['all'] | sort if hostvars[h].ansible_host is defined %}
+      {{ hostvars[h].ansible_host }} {{ h }}.{{ dominio }} {{ h }}
+      {% endfor %}
+
+- name: Quitar la línea 127.0.1.1 que resuelve el FQDN a loopback
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    state: absent
+
+- name: Zona horaria
+  community.general.timezone:
+    name: "{{ coatepec_zona_horaria }}"
+
+- name: Preconfigurar Postfix para instalación no interactiva
+  ansible.builtin.debconf:
+    name: postfix
+    question: "{{ item.q }}"
+    value: "{{ item.v }}"
+    vtype: "{{ item.t }}"
+  loop:
+    - { q: "postfix/main_mailer_type", v: "Internet Site", t: "select" }
+    - { q: "postfix/mailname", v: "{{ correo_dominio }}", t: "string" }
+
+- name: Instalar paquetes de la sede Coatepec
+  ansible.builtin.apt:
+    name:
+      # almacenamiento
+      - mdadm
+      - acl
+      - samba
+      - nfs-kernel-server
+      # correo
+      - postfix
+      - postfix-ldap
+      - dovecot-core
+      - dovecot-imapd
+      - dovecot-lmtpd
+      - dovecot-ldap
+      - opendkim
+      - opendkim-tools
+      - openssl
+      - ca-certificates
+      # respaldos
+      - cron
+      - logrotate
+      - rclone
+      - postgresql-client
+      - mariadb-client
+      # monitoreo y firewall
+      - zabbix-agent
+      - nftables
+      # herramientas de evidencia y diagnóstico
+      - swaks
+      - python3-dkim
+      - bind9-dnsutils
+      - ldap-utils
+      - smbclient
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
