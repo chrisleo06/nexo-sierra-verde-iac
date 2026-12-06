@@ -1,5 +1,5 @@
 ---
-- name: Instalar paquetes de DNS, LDAP y contenedores
+- name: Instalar paquetes de DNS, LDAP, WireGuard y contenedores
   apt:
     name:
       - bind9
@@ -9,10 +9,11 @@
       - python3-ldap
       - podman
       - podman-compose
+      - wireguard
     state: present
     update_cache: yes
 
-# Configuracion de DNS
+# Configuracion DNS
 - name: Copiar configuracion de zona local en Bind9
   template:
     src: named.conf.local.j2
@@ -37,7 +38,7 @@
     state: started
     enabled: yes
 
-#Configuracion OpenLDAP
+# Configuracion directorio LDAP
 - name: Asegurar servicio slapd activo
   service:
     name: slapd
@@ -56,7 +57,7 @@
   changed_when: "'adding new entry' in resultado_ldap.stdout"
   failed_when: resultado_ldap.rc not in [0, 68]
 
-# Docker Keycloak configuracion
+# Configuracion de contenedor Keycloak
 - name: Crear directorio de trabajo para Keycloak
   file:
     path: /opt/keycloak
@@ -73,3 +74,19 @@
   command: podman-compose -f /opt/keycloak/docker-compose.yml up -d
   register: salida_kc
   changed_when: "'Creating' in salida_kc.stderr or 'Starting' in salida_kc.stderr"
+
+# -Tunel Wireguard Lab - Azure
+- name: Copiar configuracion del peer WireGuard de laboratorio
+  template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Habilitar interfaz wg0 de WireGuard
+  service:
+    name: wg-quick@wg0
+    state: started
+    enabled: yes
+  when: azure_public_ip is defined and azure_public_ip != '0.0.0.0'
