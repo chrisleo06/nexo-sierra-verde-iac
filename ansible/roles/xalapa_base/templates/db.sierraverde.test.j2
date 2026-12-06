@@ -1,0 +1,21 @@
+$TTL    604800
+@       IN      SOA     xal-corp01.{{ dominio }}. admin.{{ dominio }}. (
+                              2         ; Serial
+                         604800         ; Refresh
+                          86400         ; Retry
+                        2419200         ; Expire
+                         604800 )       ; Negative Cache TTL
+;
+@       IN      NS      xal-corp01.{{ dominio }}.
+@       IN      MX 10   mail.{{ dominio }}.
+
+xal-corp01      IN      A       {{ dns_server_ip }}
+sso             IN      A       {{ dns_server_ip }}
+coa-srv01       IN      A       {{ mail_server_ip }}
+mail            IN      A       {{ mail_server_ip }}
+nas             IN      A       {{ nas_server_ip }}
+cor-win01       IN      A       10.10.30.10
+cor-mon01       IN      A       {{ zabbix_server_ip }}
+zabbix          IN      A       {{ zabbix_server_ip }}
+nube-traza      IN      A       {{ portal_nube_ip }}
+portal          IN      A       {{ portal_nube_ip }}
