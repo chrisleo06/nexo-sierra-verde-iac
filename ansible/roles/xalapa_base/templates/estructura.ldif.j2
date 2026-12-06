@@ -1,0 +1,41 @@
+dn: ou=Usuarios,{{ ldap_base_dn }}
+objectClass: organizationalUnit
+ou: Usuarios
+
+dn: ou=Grupos,{{ ldap_base_dn }}
+objectClass: organizationalUnit
+ou: Grupos
+
+dn: ou=Xalapa,{{ ldap_base_dn }}
+objectClass: organizationalUnit
+ou: Xalapa
+
+dn: ou=Coatepec,{{ ldap_base_dn }}
+objectClass: organizationalUnit
+ou: Coatepec
+
+dn: ou=Cordoba,{{ ldap_base_dn }}
+objectClass: organizationalUnit
+ou: Cordoba
+
+dn: ou=Huatusco,{{ ldap_base_dn }}
+objectClass: organizationalUnit
+ou: Huatusco
+
+{% for usr in usuarios_prueba %}
+dn: uid={{ usr.uid }},ou={{ usr.ou }},{{ ldap_base_dn }}
+objectClass: inetOrgPerson
+objectClass: posixAccount
+objectClass: shadowAccount
+uid: {{ usr.uid }}
+cn: {{ usr.nombre }} {{ usr.apellido }}
+sn: {{ usr.apellido }}
+givenName: {{ usr.nombre }}
+mail: {{ usr.correo }}
+uidNumber: {{ 10000 + loop.index }}
+gidNumber: 10000
+homeDirectory: /home/{{ usr.uid }}
+loginShell: /bin/bash
+userPassword: {{ vault_usuarios_default_pass }}
+
+{% endfor %}
