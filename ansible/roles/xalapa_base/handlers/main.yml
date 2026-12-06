@@ -1,0 +1,5 @@
+---
+- name: Reiniciar bind9
+  service:
+    name: bind9
+    state: restarted
