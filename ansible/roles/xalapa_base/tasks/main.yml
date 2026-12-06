@@ -1,5 +1,4 @@
 ---
----
 - name: Instalar paquetes de DNS, LDAP y contenedores
   apt:
     name:
