@@ -1,2 +1,76 @@
 ---
-# Pendiente: tareas de DNS, OpenLDAP y Keycloak
+---
+- name: Instalar paquetes de DNS, LDAP y contenedores
+  apt:
+    name:
+      - bind9
+      - bind9utils
+      - slapd
+      - ldap-utils
+      - python3-ldap
+      - podman
+      - podman-compose
+    state: present
+    update_cache: yes
+
+# Configuracion de DNS
+- name: Copiar configuracion de zona local en Bind9
+  template:
+    src: named.conf.local.j2
+    dest: /etc/bind/named.conf.local
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: Reiniciar bind9
+
+- name: Copiar archivo de zona directa sierraverde.test
+  template:
+    src: db.sierraverde.test.j2
+    dest: /etc/bind/db.sierraverde.test
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: Reiniciar bind9
+
+- name: Asegurar servicio bind9 activo
+  service:
+    name: bind9
+    state: started
+    enabled: yes
+
+#Configuracion OpenLDAP
+- name: Asegurar servicio slapd activo
+  service:
+    name: slapd
+    state: started
+    enabled: yes
+
+- name: Copiar estructura LDIF de unidades organizacionales y usuarios
+  template:
+    src: estructura.ldif.j2
+    dest: /tmp/estructura_sierraverde.ldif
+    mode: "0600"
+
+- name: Cargar OUs y usuarios de prueba en OpenLDAP (idempotente)
+  command: ldapadd -x -c -D "cn=admin,{{ ldap_base_dn }}" -w "{{ vault_ldap_admin_pass }}" -f /tmp/estructura_sierraverde.ldif
+  register: resultado_ldap
+  changed_when: "'adding new entry' in resultado_ldap.stdout"
+  failed_when: resultado_ldap.rc not in [0, 68]
+
+# Docker Keycloak configuracion
+- name: Crear directorio de trabajo para Keycloak
+  file:
+    path: /opt/keycloak
+    state: directory
+    mode: "0755"
+
+- name: Copiar compose de Keycloak
+  template:
+    src: keycloak-compose.yml.j2
+    dest: /opt/keycloak/docker-compose.yml
+    mode: "0640"
+
+- name: Levantar contenedor de Keycloak
+  command: podman-compose -f /opt/keycloak/docker-compose.yml up -d
+  register: salida_kc
+  changed_when: "'Creating' in salida_kc.stderr or 'Starting' in salida_kc.stderr"
