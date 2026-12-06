@@ -5,15 +5,11 @@
 #   ansible-vault encrypt --vault-password-file ../../../.vault_pass vars/vault.yml
 # vars/vault.yml SOLO se sube cifrado (debe empezar con $ANSIBLE_VAULT;1.1;AES256).
 
-# Contraseñas de los usuarios de prueba (correo modo local + Samba).
-# Si A ya creó los usuarios en OpenLDAP, usar las MISMAS contraseñas.
-vault_usuarios_password:
-  admin.ti: "CAMBIAR-admin-ti"
-  operador.lotes: "CAMBIAR-operador"
-  auditor.sv: "CAMBIAR-auditor"
-
-# Cuenta LDAP de solo lectura (la crea A en xal-corp01): cn=lector,dc=sierraverde,dc=test
-vault_ldap_lector_password: ""
+# Las contraseñas de los usuarios (vault_usuarios_default_pass) y del lector LDAP
+# (vault_ldap_lector_pass) las define A en el vault común ansible/group_vars/all/vault.yml.
+# Solo si necesitas probar sin el vault de A, descomenta y llena:
+# vault_usuarios_default_pass: "CAMBIAR-minimo-8"
+# vault_ldap_lector_pass: ""
 
 # Usuario de la BD del portal para respaldo/restauración (lo crea C)
 vault_respaldo_db_password: ""

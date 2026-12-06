@@ -5,8 +5,8 @@
       - coatepec_usuarios_password[item] is defined
       - coatepec_usuarios_password[item] | length >= 8
     fail_msg: >-
-      Falta vault_usuarios_password['{{ item }}'] (mínimo 8 caracteres).
-      Copia vars/vault.yml.ejemplo a vars/vault.yml, edítalo y cífralo con ansible-vault.
+      Falta la contraseña de '{{ item }}' (mínimo 8 caracteres). Define
+      vault_usuarios_default_pass (vault común de A) o vault_usuarios_password en vars/vault.yml.
     quiet: true
   loop: "{{ (nas_usuarios | map(attribute='uid') | list + usuarios_prueba | map(attribute='uid') | list) | unique }}"
 

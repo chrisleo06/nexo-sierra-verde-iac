@@ -27,12 +27,13 @@ La VM se crea con `aprovisionamiento/local/virtualbox/vbox_debian.sh`, a partir 
 3. `ansible-vault encrypt --vault-password-file ../../../.vault_pass vars/vault.yml`
 4. Antes de cada commit, comprueba con `head -1 vars/vault.yml` que la primera línea sea `$ANSIBLE_VAULT;1.1;AES256`.
 
-Variables que guarda el vault:
+Secretos que usa el rol:
 
-- `vault_usuarios_password`: contraseñas de `admin.ti`, `operador.lotes` y `auditor.sv`. Deben ser las mismas que A cargue en LDAP.
-- `vault_ldap_lector_password`: contraseña de la cuenta `cn=lector,dc=sierraverde,dc=test` (la crea A).
-- `vault_respaldo_db_password`: contraseña del usuario `respaldo` de la BD del portal (lo crea C).
-- `vault_blob_sas_url`: SAS a nivel contenedor de Azure Blob, con permisos rwl (salida de OpenTofu de C).
+- `vault_usuarios_default_pass`: contraseña común de `admin.ti`, `operador.lotes` y `auditor.sv`, la misma de OpenLDAP. La define A en el vault común `ansible/group_vars/all/vault.yml`.
+- `vault_ldap_lector_pass`: contraseña de `cn=lector,dc=sierraverde,dc=test`. También está en el vault común de A.
+- `vault_respaldo_db_password`: contraseña del usuario dueño de la BD del portal (la da C). Va en `vars/vault.yml` de este rol.
+- `vault_blob_sas_url`: SAS a nivel contenedor de Azure Blob, con permisos rwl (salida de OpenTofu de C). Va en `vars/vault.yml` de este rol.
+- Opcional: `vault_usuarios_password` (diccionario uid: contraseña) en `vars/vault.yml`. Tiene prioridad sobre la contraseña común; solo úsalo para probar sin el vault de A.
 
 Mientras falten los secretos de A o C, el rol funciona igual: el correo usa el modo local, el respaldo queda instalado y avisa que le faltan datos, y los registros DNS quedan en un archivo local.
 
@@ -45,13 +46,16 @@ Mientras falten los secretos de A o C, el rol funciona igual: el correo usa el m
 - `respaldo_db_motor`: `postgresql` o `mariadb`, según lo que use C.
 - `respaldo_cron_hora`, `respaldo_retencion_dias`: frecuencia y retención de los respaldos.
 - `dns_inc_ruta`: archivo `$INCLUDE` que se escribe en Xalapa.
+- `dns_publicar_mx`: `false` por defecto, porque el MX lo publica A.
 
 ## Lo que necesito de los otros integrantes
 
 **Integrante A (Xalapa):**
-- En su archivo de zona `sierraverde.test`, una sola línea: `$INCLUDE /etc/bind/zonas/coatepec_correo.inc`. La carpeta `/etc/bind/zonas/` debe existir.
-- Los registros A de los hosts del contrato (`coa-srv01` → 10.10.20.10).
-- La cuenta LDAP de solo lectura `cn=lector,dc=sierraverde,dc=test`. Los usuarios deben tener `objectClass=inetOrgPerson`, `uid` y `mail`.
+- Al final de `db.sierraverde.test.j2`, la línea `$INCLUDE /etc/bind/zonas/coatepec_correo.inc`. Este rol crea `/etc/bind/zonas/`, escribe el archivo y recarga la zona.
+- Como el rol de A corre antes, A debe crear ese archivo vacío si no existe (`force: no`). Sin él, Bind9 no carga la zona.
+- A publica el MX (`mail.sierraverde.test` → 10.10.20.10). Este rol solo publica SPF, DKIM y DMARC.
+- El vault común debe estar en `ansible/group_vars/all/vault.yml`. Si queda en `ansible/group_vars/vault.yml`, Ansible no lo carga.
+- `uidNumber` de los usuarios LDAP iguales a los del NAS: admin.ti 20001, operador.lotes 20002, auditor.sv 20003.
 - Que su `crear_vms.sh` llame a: `bash aprovisionamiento/local/virtualbox/vbox_debian.sh crear coa-srv01`
 - Que su `destruir_vms.sh` llame a: `bash aprovisionamiento/local/virtualbox/vbox_debian.sh destruir coa-srv01`
 
@@ -108,7 +112,8 @@ swaks --server 10.10.20.10 --port 587 --tls \
 - `opendkim-testkey -d sierraverde.test -s coatepec -vvv` (consulta el DNS de Xalapa).
 - Guarda el mensaje recibido (`/var/vmail/sierraverde.test/admin.ti/Maildir/new/*`) y ejecútale `dkimverify < mensaje`.
 
-**SPF y DMARC:**
+**MX, SPF y DMARC:**
+- `dig @10.10.10.10 sierraverde.test MX`
 - `dig @10.10.10.10 sierraverde.test TXT`
 - `dig @10.10.10.10 _dmarc.sierraverde.test TXT`
 - `dig @10.10.10.10 coatepec._domainkey.sierraverde.test TXT`

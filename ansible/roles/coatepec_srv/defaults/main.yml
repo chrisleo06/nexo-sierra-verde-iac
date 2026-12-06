@@ -17,10 +17,14 @@ coatepec_zona_horaria: "America/Mexico_City"
 red_laboratorio: "10.10.0.0/16"
 
 # ----- Usuarios (se toman de group_vars/all.yml -> usuarios_prueba) -----
-# Contraseñas: diccionario vault_usuarios_password { uid: contraseña }.
-# Si el modo es LDAP, usar las MISMAS contraseñas que A cargó en OpenLDAP
-# (Samba y el modo local las usan).
-coatepec_usuarios_password: "{{ vault_usuarios_password | default({}) }}"
+# Contraseñas (se acepta cualquiera de las dos formas):
+#  - vault_usuarios_default_pass: una sola contraseña para los tres usuarios
+#    (la que usa A en OpenLDAP, en el vault común ansible/group_vars/all/vault.yml)
+#  - vault_usuarios_password: diccionario { uid: contraseña } (tiene prioridad)
+coatepec_usuarios_password: >-
+  {{ vault_usuarios_password if vault_usuarios_password is defined
+     else dict(((nas_usuarios | map(attribute='uid') | list) + (usuarios_prueba | map(attribute='uid') | list))
+               | unique | zip_longest([], fillvalue=(vault_usuarios_default_pass | default('')))) }}
 
 # UID/GID fijos para que los permisos NFS coincidan en todos los clientes Linux.
 # 'areas' = carpetas del NAS donde el usuario puede escribir.
@@ -45,7 +49,8 @@ nas_usuarios:
 # local = archivo passwd de Dovecot generado desde usuarios_prueba + vault
 correo_auth_modo: "auto"
 ldap_lector_dn: "cn=lector,{{ ldap_base_dn }}"
-ldap_lector_password: "{{ vault_ldap_lector_password | default('') }}"
+# A usa el nombre vault_ldap_lector_pass; se aceptan ambos
+ldap_lector_password: "{{ vault_ldap_lector_password | default(vault_ldap_lector_pass | default('')) }}"
 ldap_filtro_usuario: "(&(objectClass=inetOrgPerson)(uid=%{user | username}))"
 ldap_filtro_buzon: "(&(objectClass=inetOrgPerson)(mail=%s))"
 
@@ -73,9 +78,11 @@ spf_registro: "v=spf1 ip4:{{ mail_server_ip }} -all"
 dmarc_registro: "v=DMARC1; p=quarantine; rua=mailto:dmarc@{{ dominio }}; adkim=s; aspf=s"
 
 # ----- Publicación de registros DNS en el Bind9 de Xalapa (Integrante A) -----
-# El rol escribe un archivo $INCLUDE en xal-corp01 y recarga la zona.
-# Si la carpeta no existe todavía (A no ha terminado), se omite con aviso y
+# El rol crea /etc/bind/zonas en xal-corp01, escribe el archivo $INCLUDE y recarga la zona.
+# Si xal-corp01 no responde o no tiene Bind9, se omite con aviso y
 # los registros quedan en /etc/opendkim/registros_dns_coatepec.txt.
+# El MX lo publica A (mail.sierraverde.test -> 10.10.20.10); aquí solo SPF, DKIM y DMARC.
+dns_publicar_mx: false
 dns_publicar_en_xalapa: true
 dns_host_xalapa: "xal-corp01"
 dns_inc_ruta: "/etc/bind/zonas/coatepec_correo.inc"

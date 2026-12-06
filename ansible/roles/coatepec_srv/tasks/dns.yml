@@ -2,15 +2,16 @@
 # Publica MX, SPF, DKIM y DMARC en el Bind9 de Xalapa (Integrante A).
 # Requisito de A: en su archivo de zona agregar UNA línea:
 #   $INCLUDE /etc/bind/zonas/coatepec_correo.inc
-# Si la carpeta todavía no existe, se avisa y no se falla.
+# Este rol crea /etc/bind/zonas (root:bind 0755). Si Xalapa no responde
+# o no tiene Bind9, se avisa y no se falla.
 
 - name: Revisar si el host de DNS de Xalapa está en el inventario
   ansible.builtin.set_fact:
     coatepec_dns_posible: "{{ dns_publicar_en_xalapa | bool and dns_host_xalapa in groups['all'] }}"
 
-- name: Revisar si existe la carpeta del $INCLUDE en Xalapa
+- name: Revisar si Bind9 está instalado en Xalapa
   ansible.builtin.stat:
-    path: "{{ dns_inc_ruta | dirname }}"
+    path: /etc/bind
   delegate_to: "{{ dns_host_xalapa }}"
   register: coatepec_dns_carpeta
   ignore_unreachable: true
@@ -20,13 +21,26 @@
   ansible.builtin.debug:
     msg: >-
       AVISO: no se publicaron los registros de correo en {{ dns_host_xalapa }}
-      (no responde o no existe {{ dns_inc_ruta | dirname }}).
+      (no responde o no tiene Bind9 instalado).
       Quedan en /etc/opendkim/registros_dns_coatepec.txt. Vuelve a ejecutar cuando A tenga Bind9.
   when: >-
     coatepec_dns_posible | bool and
     (coatepec_dns_carpeta.unreachable | default(false) or not (coatepec_dns_carpeta.stat.isdir | default(false)))
 
-- name: Publicar registros MX/SPF/DKIM/DMARC en la zona de Xalapa (validados con named-checkzone)
+- name: Carpeta del $INCLUDE en Xalapa
+  ansible.builtin.file:
+    path: "{{ dns_inc_ruta | dirname }}"
+    state: directory
+    owner: root
+    group: bind
+    mode: "0755"
+  delegate_to: "{{ dns_host_xalapa }}"
+  when:
+    - coatepec_dns_posible | bool
+    - not (coatepec_dns_carpeta.unreachable | default(false))
+    - coatepec_dns_carpeta.stat.isdir | default(false)
+
+- name: Publicar registros SPF/DKIM/DMARC en la zona de Xalapa (validados con named-checkzone)
   ansible.builtin.template:
     src: registros_dns.inc.j2
     dest: "{{ dns_inc_ruta }}"
