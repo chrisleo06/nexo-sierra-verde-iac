@@ -1,0 +1,11 @@
+[Interface]
+Address = 10.10.40.1/24
+PrivateKey = {{ vault_wg_lab_private_key }}
+PostUp = sysctl -w net.ipv4.ip_forward=1
+PostDown = sysctl -w net.ipv4.ip_forward=0
+
+[Peer]
+PublicKey = {{ wg_azure_public_key | default('PENDIENTE_LLAVE_PUBLICA_AZURE') }}
+Endpoint = {{ azure_public_ip | default('0.0.0.0') }}:51820
+AllowedIPs = 10.10.40.0/24
+PersistentKeepalive = 25
