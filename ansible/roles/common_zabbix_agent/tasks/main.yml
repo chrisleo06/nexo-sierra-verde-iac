@@ -1,0 +1,24 @@
+---
+# Rol transversal: instala y configura Zabbix Agent 2 en todos los nodos Linux
+
+- name: Instalar zabbix-agent2 en Debian/Ubuntu
+  ansible.builtin.apt:
+    name: zabbix-agent2
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configurar zabbix_agent2.conf apuntando a Córdoba Monitoreo
+  ansible.builtin.template:
+    src: zabbix_agent2.conf.j2
+    dest: /etc/zabbix/zabbix_agent2.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar zabbix-agent2
+
+- name: Asegurar servicio zabbix-agent2 habilitado y activo
+  ansible.builtin.systemd:
+    name: zabbix-agent2
+    enabled: true
+    state: started

@@ -1,0 +1,33 @@
+services:
+  portal-db:
+    image: docker.io/library/postgres:16-alpine
+    container_name: portal-db
+    restart: always
+    env_file:
+      - .env
+    volumes:
+      - /opt/portal/pgdata:/var/lib/postgresql/data:Z
+
+  portal-web:
+    build:
+      context: /opt/portal/app
+      dockerfile: Containerfile
+    container_name: portal-web
+    restart: always
+    depends_on:
+      - portal-db
+    env_file:
+      - .env
+
+  caddy-https:
+    image: docker.io/library/caddy:2-alpine
+    container_name: portal-caddy
+    restart: always
+    depends_on:
+      - portal-web
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /opt/portal/Caddyfile:/etc/caddy/Caddyfile:Z
+      - /opt/portal/caddy_data:/data:Z

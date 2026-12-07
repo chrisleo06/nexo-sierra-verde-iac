@@ -1,0 +1,2 @@
+---
+nas_nfs_export: "10.10.20.10:/srv/nas"

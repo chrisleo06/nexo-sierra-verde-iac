@@ -1,0 +1,37 @@
+services:
+  postgres-server:
+    image: docker.io/library/postgres:16-alpine
+    container_name: zabbix-postgres
+    restart: always
+    env_file:
+      - .env
+    volumes:
+      - /opt/zabbix/pgdata:/var/lib/postgresql/data:Z
+
+  zabbix-server:
+    image: docker.io/zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    container_name: zabbix-server
+    restart: always
+    depends_on:
+      - postgres-server
+    env_file:
+      - .env
+    environment:
+      DB_SERVER_HOST: postgres-server
+    ports:
+      - "10051:10051"
+
+  zabbix-web:
+    image: docker.io/zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    container_name: zabbix-web
+    restart: always
+    depends_on:
+      - postgres-server
+      - zabbix-server
+    env_file:
+      - .env
+    environment:
+      DB_SERVER_HOST: postgres-server
+      ZBX_SERVER_HOST: zabbix-server
+    ports:
+      - "8080:8080"

@@ -1,2 +1,52 @@
 ---
-# Pendiente: tareas de Windows Server 2025
+# Rol para Córdoba Windows Server 2025 (10.10.30.10) via WinRM
+
+- name: Guardar credenciales del NAS de forma idempotente en Windows Credential Manager
+  ansible.windows.win_shell: |
+    $target = "{{ nas_server_ip }}"
+    $existing = cmdkey /list:$target | Select-String -Pattern $target
+    if (-not $existing) {
+      cmdkey /add:$target /user:{{ vault_nas_smb_user }} /pass:{{ vault_nas_smb_password }}
+      Write-Output "CHANGED"
+    }
+  register: win_cred
+  changed_when: "'CHANGED' in win_cred.stdout"
+  no_log: true
+
+- name: Montar recurso compartido Samba del NAS como unidad Z: de forma persistente
+  ansible.windows.win_shell: |
+    $drive = Get-PSDrive -Name Z -ErrorAction SilentlyContinue
+    if (-not $drive) {
+      net use Z: {{ nas_smb_share }} /persistent:yes
+      Write-Output "CHANGED"
+    }
+  register: win_nas
+  changed_when: "'CHANGED' in win_nas.stdout"
+
+- name: Crear directorio temporal para instalador de Zabbix Agent 2
+  ansible.windows.win_file:
+    path: C:\temp
+    state: directory
+
+- name: Descargar instalador MSI de Zabbix Agent 2 para Windows
+  ansible.windows.win_get_url:
+    url: "https://cdn.zabbix.com/zabbix/binaries/stable/7.0/7.0.0/zabbix_agent2-7.0.0-windows-amd64-openssl.msi"
+    dest: C:\temp\zabbix_agent2.msi
+
+- name: Instalar Zabbix Agent 2 apuntando a {{ zabbix_server_ip }}
+  ansible.windows.win_package:
+    path: C:\temp\zabbix_agent2.msi
+    state: present
+    arguments: >-
+      /qn
+      SERVER={{ zabbix_server_ip }}
+      SERVERACTIVE={{ zabbix_server_ip }}
+      HOSTNAME={{ inventory_hostname }}.{{ dominio }}
+      HOSTMETADATA=windows-nexo
+      ENABLEPATH=1
+
+- name: Asegurar servicio Zabbix Agent 2 iniciado y automático
+  ansible.windows.win_service:
+    name: "Zabbix Agent 2"
+    start_mode: auto
+    state: started

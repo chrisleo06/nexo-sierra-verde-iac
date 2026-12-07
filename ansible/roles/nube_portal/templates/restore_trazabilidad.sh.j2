@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Script de restauración de la BD de trazabilidad desde respaldo (U4 / Simulacro)
+set -euo pipefail
+
+if [ $# -lt 1 ]; then
+  echo "Uso: $0 /ruta/al/respaldo_trazabilidad.sql.gz"
+  exit 1
+fi
+
+BACKUP_FILE="$1"
+echo "==> Restaurando base de datos desde ${BACKUP_FILE}..."
+gunzip -c "${BACKUP_FILE}" | podman exec -i portal-db psql -U traza -d trazabilidad
+echo "==> Restauración finalizada con éxito."

@@ -1,2 +1,104 @@
 ---
-# Pendiente: tareas de portal de trazabilidad y tunel seguro
+# Rol para Nube Azure (nube-traza: 10.10.40.10 en túnel WireGuard + HTTPS público)
+
+- name: Instalar WireGuard, Podman, podman-compose, postgresql-client y Azure CLI
+  ansible.builtin.apt:
+    name:
+      - wireguard
+      - podman
+      - podman-compose
+      - postgresql-client
+      - nfs-common
+      - curl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Habilitar IP forwarding para enrutar tráfico del túnel WireGuard
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    state: present
+    sysctl_set: true
+
+- name: Configurar interfaz WireGuard /etc/wireguard/wg0.conf
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    mode: "0600"
+  no_log: true
+  notify: Reiniciar WireGuard
+
+- name: Habilitar e iniciar túnel wg-quick@wg0
+  ansible.builtin.systemd:
+    name: wg-quick@wg0
+    enabled: true
+    state: started
+
+- name: Crear directorios del Portal de Trazabilidad en /opt/portal
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /opt/portal
+    - /opt/portal/app
+    - /opt/portal/pgdata
+    - /opt/portal/caddy_data
+    - /opt/portal/backups
+
+- name: Copiar código fuente del Portal de Trazabilidad (Flask + OIDC)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/opt/portal/app/{{ item }}"
+    mode: "0644"
+  loop:
+    - app.py
+    - requirements.txt
+    - Containerfile
+  notify: Reconstruir portal
+
+- name: Generar .env del Portal (secretos fuera de Git)
+  ansible.builtin.template:
+    src: portal.env.j2
+    dest: /opt/portal/.env
+    mode: "0600"
+  no_log: true
+  notify: Reiniciar stack Portal
+
+- name: Generar Caddyfile para HTTPS público automático
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /opt/portal/Caddyfile
+    mode: "0644"
+  notify: Reiniciar stack Portal
+
+- name: Generar compose.yml del Portal + PostgreSQL + Caddy
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /opt/portal/compose.yml
+    mode: "0644"
+  notify: Reiniciar stack Portal
+
+- name: Levantar Portal de Trazabilidad en Podman
+  ansible.builtin.command:
+    cmd: podman-compose -f /opt/portal/compose.yml up -d --build
+  register: portal_up
+  changed_when: "'Started' in portal_up.stdout or 'Created' in portal_up.stdout"
+
+- name: Instalar scripts de respaldo y restauración de BD (U4)
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/opt/portal/{{ item.dest }}"
+    mode: "0700"
+  no_log: true
+  loop:
+    - { src: "backup_trazabilidad.sh.j2", dest: "backup_trazabilidad.sh" }
+    - { src: "restore_trazabilidad.sh.j2", dest: "restore_trazabilidad.sh" }
+
+- name: Programar respaldo automático cada 6 horas hacia NAS y Azure Blob
+  ansible.builtin.cron:
+    name: "Respaldo BD Trazabilidad NEXO"
+    minute: "0"
+    hour: "*/6"
+    job: "/opt/portal/backup_trazabilidad.sh >> /var/log/nexo_backup.log 2>&1"

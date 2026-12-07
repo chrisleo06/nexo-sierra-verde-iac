@@ -1,0 +1,5 @@
+---
+- name: Reiniciar stack Zabbix
+  ansible.builtin.command:
+    cmd: podman-compose -f /opt/zabbix/compose.yml up -d --force-recreate
+  changed_when: true
