@@ -12,8 +12,9 @@
   register: win_cred
   changed_when: "'CHANGED' in win_cred.stdout"
   no_log: true
+  tags: [nas_mount]
 
-- name: Montar recurso compartido Samba del NAS como unidad Z: de forma persistente
+- name: "Montar recurso compartido Samba del NAS como unidad Z: de forma persistente"
   ansible.windows.win_shell: |
     $drive = Get-PSDrive -Name Z -ErrorAction SilentlyContinue
     if (-not $drive) {
@@ -22,6 +23,7 @@
     }
   register: win_nas
   changed_when: "'CHANGED' in win_nas.stdout"
+  tags: [nas_mount]
 
 - name: Crear directorio temporal para instalador de Zabbix Agent 2
   ansible.windows.win_file:
@@ -30,12 +32,14 @@
 
 - name: Descargar instalador MSI de Zabbix Agent 2 para Windows
   ansible.windows.win_get_url:
-    url: "https://cdn.zabbix.com/zabbix/binaries/stable/7.0/7.0.0/zabbix_agent2-7.0.0-windows-amd64-openssl.msi"
+    url: "https://cdn.zabbix.com/zabbix/binaries/stable/7.0/latest/zabbix_agent2-7.0-latest-windows-amd64-openssl.msi"
     dest: C:\temp\zabbix_agent2.msi
+    force: false
 
 - name: Instalar Zabbix Agent 2 apuntando a {{ zabbix_server_ip }}
   ansible.windows.win_package:
     path: C:\temp\zabbix_agent2.msi
+    creates_path: 'C:\Program Files\Zabbix Agent 2\zabbix_agent2.exe'
     state: present
     arguments: >-
       /qn

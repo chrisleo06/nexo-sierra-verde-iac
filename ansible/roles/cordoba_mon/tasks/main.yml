@@ -26,15 +26,18 @@
     fstype: nfs
     opts: defaults,_netdev
     state: mounted
+  tags: [nas_mount]
 
-- name: Crear directorios para stack Zabbix en /opt/zabbix
+- name: Crear directorio base de Zabbix en /opt/zabbix
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: /opt/zabbix
     state: directory
     mode: "0755"
-  loop:
-    - /opt/zabbix
-    - /opt/zabbix/pgdata
+
+- name: Crear directorio pgdata de Zabbix (sin forzar permisos de Postgres)
+  ansible.builtin.file:
+    path: /opt/zabbix/pgdata
+    state: directory
 
 - name: Generar archivo .env de Zabbix (sin secretos en repo)
   ansible.builtin.template:

@@ -43,9 +43,13 @@
   loop:
     - /opt/portal
     - /opt/portal/app
-    - /opt/portal/pgdata
     - /opt/portal/caddy_data
     - /opt/portal/backups
+
+- name: Crear directorio pgdata del Portal (sin forzar permisos de Postgres)
+  ansible.builtin.file:
+    path: /opt/portal/pgdata
+    state: directory
 
 - name: Copiar código fuente del Portal de Trazabilidad (Flask + OIDC)
   ansible.builtin.copy:

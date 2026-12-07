@@ -11,7 +11,7 @@ Vagrant.configure("2") do |config|
   # 1. Xalapa (Corporativo) — Integrante A
   # ---------------------------------------------------------------------------
   config.vm.define "xal-corp01" do |xal|
-    xal.vm.box = ENV.fetch("DEBIAN_BOX", "debian/trixie64")
+    xal.vm.box = ENV.fetch("DEBIAN_BOX", "bento/debian-13")
     xal.vm.hostname = "xal-corp01.sierraverde.test"
     xal.vm.network "private_network", ip: "10.10.10.10", netmask: "255.255.0.0"
 
@@ -28,7 +28,7 @@ Vagrant.configure("2") do |config|
   # 2. Coatepec (Correo + RAID mdadm + NAS) — Integrante B
   # ---------------------------------------------------------------------------
   config.vm.define "coa-srv01" do |coa|
-    coa.vm.box = ENV.fetch("DEBIAN_BOX", "debian/trixie64")
+    coa.vm.box = ENV.fetch("DEBIAN_BOX", "bento/debian-13")
     coa.vm.hostname = "coa-srv01.sierraverde.test"
     coa.vm.network "private_network", ip: "10.10.20.10", netmask: "255.255.0.0"
 
@@ -57,13 +57,13 @@ Vagrant.configure("2") do |config|
   # 3. Córdoba Monitoreo (Zabbix en Podman) — Integrante C
   # ---------------------------------------------------------------------------
   config.vm.define "cor-mon01" do |mon|
-    mon.vm.box = ENV.fetch("DEBIAN_BOX", "debian/trixie64")
+    mon.vm.box = ENV.fetch("DEBIAN_BOX", "bento/debian-13")
     mon.vm.hostname = "cor-mon01.sierraverde.test"
     mon.vm.network "private_network", ip: "10.10.30.20", netmask: "255.255.0.0"
 
     mon.vm.provider "virtualbox" do |vb|
       vb.name = "nexo-cor-mon01"
-      vb.memory = 3072
+      vb.memory = 2048
       vb.cpus = 2
     end
 
@@ -75,18 +75,18 @@ Vagrant.configure("2") do |config|
   # Nota: definir WIN2025_BOX con el nombre de su box local (ej. packer/win2025)
   # ---------------------------------------------------------------------------
   config.vm.define "cor-win01" do |win|
-    win.vm.box = ENV.fetch("WIN2025_BOX", "sierraverde/windows-server-2025")
+    win.vm.box = ENV.fetch("WIN2025_BOX", "gusztavvargadr/windows-server-2025-standard")
     win.vm.hostname = "cor-win01"
     win.vm.communicator = "winrm"
-    win.winrm.username = "Administrator"
-    win.winrm.password = ENV.fetch("WINRM_PASSWORD", "VagrantPass123!")
+    win.winrm.username = ENV.fetch("WINRM_USER", "vagrant")
+    win.winrm.password = ENV.fetch("WINRM_PASSWORD", "vagrant")
     win.winrm.transport = :negotiate
 
     win.vm.network "private_network", ip: "10.10.30.10", netmask: "255.255.0.0"
 
     win.vm.provider "virtualbox" do |vb|
       vb.name = "nexo-cor-win01"
-      vb.memory = 4096
+      vb.memory = 3072
       vb.cpus = 2
       vb.gui = false
     end
