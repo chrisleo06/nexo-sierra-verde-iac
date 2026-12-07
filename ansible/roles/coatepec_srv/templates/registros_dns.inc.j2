@@ -1,0 +1,11 @@
+; {{ ansible_managed }}
+; Registros de correo de la sede Coatepec para la zona {{ dns_zona }}.
+; Se carga desde la zona de Xalapa con:  $INCLUDE {{ dns_inc_ruta }}
+; Nombres absolutos (terminan en punto) para no depender de $ORIGIN.
+{% set k = dkim_publica.stdout | trim %}
+{% if dns_publicar_mx | bool %}
+{{ dns_zona }}.	300	IN	MX	10 {{ coatepec_fqdn }}.
+{% endif %}
+{{ dns_zona }}.	300	IN	TXT	"{{ spf_registro }}"
+{{ dkim_selector }}._domainkey.{{ dns_zona }}.	300	IN	TXT	( "v=DKIM1; h=sha256; k=rsa; " {% for i in range(0, k | length, 200) %}"{{ 'p=' if loop.first else '' }}{{ k[i:i + 200] }}" {% endfor %})
+_dmarc.{{ dns_zona }}.	300	IN	TXT	"{{ dmarc_registro }}"

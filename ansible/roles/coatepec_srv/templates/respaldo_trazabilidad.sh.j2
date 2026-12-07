@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Respaldo de la BD del portal de trazabilidad (nube, vía túnel) hacia:
+#   1) el NAS de Coatepec (RAID)   2) Azure Blob Storage (rclone)
+# Uso: respaldo_trazabilidad.sh
+# Códigos de salida: 0 ok | 1 error general | 2 falló el volcado | 3 falló la copia a la nube
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source /etc/nexo/respaldo_bd.conf
+
+ESTADO_DIR="/var/lib/nexo"
+CANDADO="/run/respaldo_trazabilidad.lock"
+ETIQUETA="respaldo_trazabilidad"
+
+log() {
+  logger -t "$ETIQUETA" -- "$*"
+  printf '%s %s\n' "$(date -Is)" "$*"
+}
+
+terminar() {
+  local rc=$?
+  echo "$rc" > "$ESTADO_DIR/respaldo_ultimo_rc"
+  if [ "$rc" -eq 0 ]; then
+    date +%s > "$ESTADO_DIR/respaldo_ok"
+    log "Respaldo terminado correctamente"
+  else
+    log "ERROR: respaldo terminó con código $rc"
+  fi
+}
+trap terminar EXIT
+
+# Un solo respaldo a la vez
+exec 9>"$CANDADO"
+flock -n 9 || { log "Ya hay un respaldo en curso"; exit 1; }
+
+# El NAS debe estar montado (si no, se escribiría en el disco del sistema)
+if ! mountpoint -q "{{ nas_raiz }}"; then
+  log "ERROR: {{ nas_raiz }} no está montado (revisar RAID)"
+  exit 1
+fi
+mkdir -p "$DESTINO"
+
+MARCA="$(date +%Y%m%d_%H%M%S)"
+ARCHIVO="$DESTINO/trazabilidad_${MARCA}.sql.gz"
+PARCIAL="${ARCHIVO}.parcial"
+
+log "Iniciando volcado $MOTOR de ${BD_NOMBRE}@${BD_HOST}:${BD_PUERTO}"
+case "$MOTOR" in
+  postgresql)
+    if ! PGPASSFILE=/root/.pgpass PGCONNECT_TIMEOUT=10 pg_dump \
+          -h "$BD_HOST" -p "$BD_PUERTO" -U "$BD_USUARIO" -d "$BD_NOMBRE" \
+          --clean --if-exists --no-owner --no-privileges | gzip -9 > "$PARCIAL"; then
+      rm -f "$PARCIAL"; log "ERROR: falló pg_dump"; exit 2
+    fi
+    ;;
+  mariadb)
+    if ! mariadb-dump --defaults-extra-file=/etc/nexo/mariadb_respaldo.cnf \
+          --connect-timeout=10 --single-transaction --routines --triggers \
+          --add-drop-table "$BD_NOMBRE" | gzip -9 > "$PARCIAL"; then
+      rm -f "$PARCIAL"; log "ERROR: falló mariadb-dump"; exit 2
+    fi
+    ;;
+  *)
+    log "ERROR: motor desconocido: $MOTOR"; exit 1 ;;
+esac
+
+# Verificar integridad y publicar
+gzip -t "$PARCIAL"
+mv "$PARCIAL" "$ARCHIVO"
+( cd "$DESTINO" && sha256sum "$(basename "$ARCHIVO")" > "$(basename "$ARCHIVO").sha256" )
+log "Volcado guardado en $ARCHIVO ($(du -h "$ARCHIVO" | cut -f1))"
+
+# Retención en el NAS
+find "$DESTINO" -maxdepth 1 -type f -name 'trazabilidad_*.sql.gz*' -mtime +"$RETENCION_DIAS" -print -delete \
+  | while read -r viejo; do log "Eliminado por retención: $viejo"; done
+
+# Copia a Azure Blob
+if [ "$NUBE_HABILITADA" = "si" ]; then
+  if rclone copy "$DESTINO" "$NUBE_DESTINO" --include 'trazabilidad_*' --log-level NOTICE; then
+    date +%s > "$ESTADO_DIR/respaldo_nube_ok"
+    log "Copia en la nube actualizada: $NUBE_DESTINO"
+  else
+    log "ERROR: falló la copia a Azure Blob"
+    exit 3
+  fi
+else
+  log "Copia a la nube deshabilitada (falta SAS de Azure Blob)"
+fi

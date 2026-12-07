@@ -1,0 +1,4 @@
+# {{ ansible_managed }}
+# NFSv4 - recurso del NAS para clientes Linux del laboratorio
+{{ nas_raiz }} {% for c in nfs_clientes %}{{ c }}({{ nfs_opciones }}){{ ' ' if not loop.last else '' }}{% endfor %}
+

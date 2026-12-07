@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+# OpenDKIM - firma el correo saliente de @{{ correo_dominio }} y verifica el entrante
+
+Syslog                  yes
+SyslogSuccess           yes
+LogWhy                  yes
+UMask                   007
+UserID                  opendkim
+PidFile                 /run/opendkim/opendkim.pid
+
+# Socket TCP local: evita problemas con el chroot de Postfix
+Socket                  inet:8891@127.0.0.1
+
+Mode                    sv
+Canonicalization        relaxed/simple
+OversignHeaders         From
+SignatureAlgorithm      rsa-sha256
+
+Domain                  {{ correo_dominio }}
+Selector                {{ dkim_selector }}
+KeyFile                 /etc/opendkim/keys/{{ correo_dominio }}/{{ dkim_selector }}.private
+
+# Mensajes de estas redes se firman (no se verifican)
+InternalHosts           refile:/etc/opendkim/TrustedHosts
+ExternalIgnoreList      refile:/etc/opendkim/TrustedHosts
+
+# Resolver interno (Bind9 de Xalapa) para verificar firmas
+Nameservers             {{ dns_server_ip }}

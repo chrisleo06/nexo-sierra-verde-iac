@@ -1,0 +1,147 @@
+---
+# ---------- Grupos y usuarios del NAS (UID/GID fijos para NFS) ----------
+- name: Grupo general y grupo de auditoría del NAS
+  ansible.builtin.group:
+    name: "{{ item.nombre }}"
+    gid: "{{ item.gid }}"
+  loop:
+    - { nombre: "{{ nas_grupo_todos }}", gid: "{{ nas_gid_base }}" }
+    - { nombre: "{{ nas_grupo_auditoria }}", gid: "{{ nas_gid_base + 1 }}" }
+
+- name: Un grupo por área (nas_<area>)
+  ansible.builtin.group:
+    name: "nas_{{ item }}"
+    gid: "{{ nas_gid_base + 10 + idx }}"
+  loop: "{{ nas_areas }}"
+  loop_control:
+    index_var: idx
+
+- name: Usuarios del NAS (sin shell ni contraseña de sistema)
+  ansible.builtin.user:
+    name: "{{ item.uid }}"
+    uid: "{{ item.uid_num }}"
+    group: "{{ nas_grupo_todos }}"
+    groups: >-
+      {{ (item.areas | map('regex_replace', '^', 'nas_') | list)
+         + ([nas_grupo_auditoria] if item.auditor | default(false) else []) }}
+    append: false
+    shell: /usr/sbin/nologin
+    create_home: false
+    password: "!"
+  loop: "{{ nas_usuarios }}"
+  loop_control:
+    label: "{{ item.uid }}"
+
+# ---------- Estructura de carpetas ----------
+- name: Raíz del NAS
+  ansible.builtin.file:
+    path: "{{ nas_raiz }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Carpeta por área (solo su grupo escribe; setgid para heredar grupo)
+  ansible.builtin.file:
+    path: "{{ nas_raiz }}/{{ item }}"
+    state: directory
+    owner: root
+    group: "nas_{{ item }}"
+    mode: "2770"
+  loop: "{{ nas_areas }}"
+
+- name: Lectura para auditoría en cada área (ACL actual)
+  ansible.posix.acl:
+    path: "{{ nas_raiz }}/{{ item }}"
+    entity: "{{ nas_grupo_auditoria }}"
+    etype: group
+    permissions: rx
+    state: present
+  loop: "{{ nas_areas }}"
+
+- name: Lectura para auditoría en archivos nuevos (ACL por defecto)
+  ansible.posix.acl:
+    path: "{{ nas_raiz }}/{{ item }}"
+    entity: "{{ nas_grupo_auditoria }}"
+    etype: group
+    permissions: rx
+    default: true
+    state: present
+  loop: "{{ nas_areas }}"
+
+- name: Carpeta de respaldos (escribe root, lee el área de TI)
+  ansible.builtin.file:
+    path: "{{ respaldo_dir }}"
+    state: directory
+    owner: root
+    group: "{{ 'nas_ti' if 'ti' in nas_areas else 'root' }}"
+    mode: "2750"
+
+# ---------- Samba (cliente Windows) ----------
+- name: Configuración de Samba
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: /etc/samba/smb.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "testparm -s %s"
+  notify: Reiniciar smbd
+
+- name: Consultar usuarios existentes en la base de Samba
+  ansible.builtin.command: "pdbedit -u {{ item.uid }}"
+  loop: "{{ nas_usuarios }}"
+  loop_control:
+    label: "{{ item.uid }}"
+  register: samba_pdbedit
+  changed_when: false
+  failed_when: false
+
+- name: Alta de usuarios en Samba (solo los que no existen)
+  ansible.builtin.shell: >-
+    set -o pipefail &&
+    printf '%s\n%s\n' "$SMBPW" "$SMBPW" | smbpasswd -s -a {{ item.item.uid }}
+  args:
+    executable: /bin/bash
+  environment:
+    SMBPW: "{{ coatepec_usuarios_password[item.item.uid] }}"
+  loop: "{{ samba_pdbedit.results }}"
+  loop_control:
+    label: "{{ item.item.uid }}"
+  when: item.rc != 0
+  changed_when: true
+  no_log: true
+
+- name: Samba activo
+  ansible.builtin.systemd_service:
+    name: smbd
+    enabled: true
+    state: started
+
+# ---------- NFS (clientes Linux) ----------
+- name: Solo NFSv4 (no requiere rpcbind/mountd abiertos en el firewall)
+  community.general.ini_file:
+    path: /etc/nfs.conf
+    section: nfsd
+    option: "{{ item.op }}"
+    value: "{{ item.val }}"
+    mode: "0644"
+  loop:
+    - { op: "vers3", val: "n" }
+    - { op: "vers4", val: "y" }
+  notify: Reiniciar nfs-server
+
+- name: Exportaciones NFS
+  ansible.builtin.template:
+    src: exports.j2
+    dest: /etc/exports
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Recargar exportaciones NFS
+
+- name: Servidor NFS activo
+  ansible.builtin.systemd_service:
+    name: nfs-server
+    enabled: true
+    state: started

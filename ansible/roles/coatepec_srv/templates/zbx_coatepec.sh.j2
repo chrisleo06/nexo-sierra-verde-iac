@@ -1,0 +1,34 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Valores para el agente Zabbix (siempre imprime un número).
+MDSTAT="${MDSTAT:-/proc/mdstat}"
+case "$1" in
+  raid_degradado)
+    # Cuenta arreglos con un '_' en su estado [UU] -> [U_]
+    [ -r "$MDSTAT" ] || { echo 0; exit 0; }
+    awk '/\[[U_]+\]/ && /_/ {n++} END {print n+0}' "$MDSTAT"
+    ;;
+  raid_activos)
+    [ -r "$MDSTAT" ] || { echo 0; exit 0; }
+    awk -v md="$(basename {{ raid_dispositivo }})" '$1 == md {getline; if (match($0, /\[[0-9]+\/[0-9]+\]/)) {s = substr($0, RSTART + 1, RLENGTH - 2); split(s, a, "/"); print a[2]; found = 1}} END {if (!found) print 0}' "$MDSTAT"
+    ;;
+  respaldo_edad)
+    if [ -r /var/lib/nexo/respaldo_ok ]; then
+      echo $(( $(date +%s) - $(cat /var/lib/nexo/respaldo_ok) ))
+    else
+      echo 999999999
+    fi
+    ;;
+  respaldo_rc)
+    cat /var/lib/nexo/respaldo_ultimo_rc 2>/dev/null || echo -1
+    ;;
+  cola_correo)
+    /usr/sbin/postqueue -j 2>/dev/null | wc -l
+    ;;
+  nas_montado)
+    if mountpoint -q {{ nas_raiz }}; then echo 1; else echo 0; fi
+    ;;
+  *)
+    echo 0
+    ;;
+esac

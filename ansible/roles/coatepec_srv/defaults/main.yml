@@ -1,0 +1,142 @@
+---
+# =====================================================================
+# Rol coatepec_srv - Sede Coatepec (Integrante B)
+# Correo (Postfix + Dovecot 2.4 + OpenDKIM), RAID mdadm, NAS Samba/NFS,
+# respaldos de la BD de trazabilidad (NAS + Azure Blob), agente Zabbix
+# y firewall nftables.
+#
+# Todas las variables se pueden sobrescribir desde group_vars/host_vars.
+# Los secretos llegan SOLO desde variables vault_* (ver vars/vault.yml.ejemplo).
+# =====================================================================
+
+# ----- Identidad del servidor -----
+coatepec_hostname: "coa-srv01"
+coatepec_fqdn: "{{ coatepec_hostname }}.{{ dominio }}"
+coatepec_ip: "{{ mail_server_ip }}"
+coatepec_zona_horaria: "America/Mexico_City"
+red_laboratorio: "10.10.0.0/16"
+
+# ----- Usuarios (se toman de group_vars/all.yml -> usuarios_prueba) -----
+# Contraseñas (se acepta cualquiera de las dos formas):
+#  - vault_usuarios_default_pass: una sola contraseña para los tres usuarios
+#    (la que usa A en OpenLDAP, en el vault común ansible/group_vars/all/vault.yml)
+#  - vault_usuarios_password: diccionario { uid: contraseña } (tiene prioridad)
+coatepec_usuarios_password: >-
+  {{ vault_usuarios_password if vault_usuarios_password is defined
+     else dict(((nas_usuarios | map(attribute='uid') | list) + (usuarios_prueba | map(attribute='uid') | list))
+               | unique | zip_longest([], fillvalue=(vault_usuarios_default_pass | default('')))) }}
+
+# UID/GID fijos para que los permisos NFS coincidan en todos los clientes Linux.
+# 'areas' = carpetas del NAS donde el usuario puede escribir.
+# 'auditor' = solo lectura en todas las áreas.
+nas_usuarios:
+  - uid: "admin.ti"
+    uid_num: 20001
+    areas: ["produccion", "calidad", "comercial", "ti"]
+    auditor: false
+  - uid: "operador.lotes"
+    uid_num: 20002
+    areas: ["produccion", "calidad"]
+    auditor: false
+  - uid: "auditor.sv"
+    uid_num: 20003
+    areas: []
+    auditor: true
+
+# ----- Autenticación del correo -----
+# auto  = usa LDAP si 10.10.10.10:389 responde y hay contraseña del lector; si no, local
+# ldap  = siempre LDAP (Dovecot hace bind con el usuario contra OpenLDAP de Xalapa)
+# local = archivo passwd de Dovecot generado desde usuarios_prueba + vault
+correo_auth_modo: "auto"
+ldap_lector_dn: "cn=lector,{{ ldap_base_dn }}"
+# A usa el nombre vault_ldap_lector_pass; se aceptan ambos
+ldap_lector_password: "{{ vault_ldap_lector_password | default(vault_ldap_lector_pass | default('')) }}"
+ldap_filtro_usuario: "(&(objectClass=inetOrgPerson)(uid=%{user | username}))"
+ldap_filtro_buzon: "(&(objectClass=inetOrgPerson)(mail=%s))"
+
+# ----- Correo -----
+correo_dominio: "{{ dominio }}"
+correo_vmail_uid: 5000
+correo_vmail_dir: "/var/vmail"
+correo_redes_confiables:
+  - "127.0.0.0/8"
+  - "{{ red_laboratorio }}"
+# Alias -> buzón real (sin dominio). 'alertas' recibe las alertas de Zabbix.
+correo_alias:
+  alertas: "admin.ti"
+  postmaster: "admin.ti"
+  root: "admin.ti"
+  abuse: "admin.ti"
+  dmarc: "admin.ti"
+correo_tls_dir: "/etc/ssl/nexo"
+correo_tls_dias: 825
+
+# ----- DKIM / SPF / DMARC -----
+dkim_selector: "coatepec"
+dkim_bits: 2048
+spf_registro: "v=spf1 ip4:{{ mail_server_ip }} -all"
+dmarc_registro: "v=DMARC1; p=quarantine; rua=mailto:dmarc@{{ dominio }}; adkim=s; aspf=s"
+
+# ----- Publicación de registros DNS en el Bind9 de Xalapa (Integrante A) -----
+# El rol crea /etc/bind/zonas en xal-corp01, escribe el archivo $INCLUDE y recarga la zona.
+# Si xal-corp01 no responde o no tiene Bind9, se omite con aviso y
+# los registros quedan en /etc/opendkim/registros_dns_coatepec.txt.
+# El MX lo publica A (mail.sierraverde.test -> 10.10.20.10); aquí solo SPF, DKIM y DMARC.
+dns_publicar_mx: false
+dns_publicar_en_xalapa: true
+dns_host_xalapa: "xal-corp01"
+dns_inc_ruta: "/etc/bind/zonas/coatepec_correo.inc"
+dns_zona: "{{ dominio }}"
+
+# ----- RAID -----
+raid_dispositivo: "/dev/md0"
+raid_nivel: 1
+raid_discos:
+  - "/dev/sdb"
+  - "/dev/sdc"
+# Solo poner true si los discos tienen datos viejos y se quieren borrar.
+raid_forzar_creacion: false
+
+# ----- NAS -----
+nas_raiz: "/srv/nas"
+nas_recurso_samba: "nas"
+nas_workgroup: "SIERRAVERDE"
+nas_grupo_todos: "nas_usuarios"
+nas_grupo_auditoria: "nas_auditoria"
+nas_gid_base: 21000
+nas_areas:
+  - "produccion"
+  - "calidad"
+  - "comercial"
+  - "ti"
+# Clientes Linux autorizados por NFS (IP o red)
+nfs_clientes:
+  - "{{ dns_server_ip }}"
+  - "{{ zabbix_server_ip }}"
+nfs_opciones: "rw,sync,no_subtree_check,root_squash"
+
+# ----- Respaldos de la BD de trazabilidad (portal de C en la nube) -----
+respaldo_habilitado: true
+respaldo_db_motor: "postgresql"          # postgresql | mariadb
+respaldo_db_host: "{{ portal_nube_ip }}"
+respaldo_db_puerto: "{{ 5432 if respaldo_db_motor == 'postgresql' else 3306 }}"
+respaldo_db_nombre: "trazabilidad"
+respaldo_db_usuario: "respaldo"
+respaldo_db_password: "{{ vault_respaldo_db_password | default('') }}"
+respaldo_dir: "{{ nas_raiz }}/respaldos"
+respaldo_retencion_dias: 14
+respaldo_cron_minuto: "15"
+respaldo_cron_hora: "*/6"
+respaldo_nube_habilitado: true
+respaldo_blob_sas_url: "{{ vault_blob_sas_url | default('') }}"
+respaldo_blob_contenedor: "respaldos"
+respaldo_blob_carpeta: "trazabilidad"
+
+# ----- Agente Zabbix (servidor en cor-mon01) -----
+zabbix_agente_habilitado: true
+zabbix_hostmetadata: "Linux nexo coatepec correo nas"
+
+# ----- Firewall -----
+firewall_habilitado: true
+firewall_ssh_origen:
+  - "{{ red_laboratorio }}"

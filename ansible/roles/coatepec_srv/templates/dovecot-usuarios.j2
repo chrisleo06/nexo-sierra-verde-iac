@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# Formato passwd-file de Dovecot: usuario:hash:::::
+# Se usa solo en modo 'local'. Hash SHA512-CRYPT con sal fija por usuario
+# (determinista = idempotente). Las contraseñas vienen del vault.
+{% for u in usuarios_prueba %}
+{{ u.correo }}:{SHA512-CRYPT}{{ coatepec_usuarios_password[u.uid] | password_hash('sha512', (u.uid | hash('sha1'))[:16]) }}::::::
+{% endfor %}

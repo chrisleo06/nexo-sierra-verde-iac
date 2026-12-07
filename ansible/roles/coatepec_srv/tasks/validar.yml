@@ -1,0 +1,67 @@
+---
+- name: Verificar que existe contraseña en el vault para cada usuario del NAS y del correo
+  ansible.builtin.assert:
+    that:
+      - coatepec_usuarios_password[item] is defined
+      - coatepec_usuarios_password[item] | length >= 8
+    fail_msg: >-
+      Falta la contraseña de '{{ item }}' (mínimo 8 caracteres). Define
+      vault_usuarios_default_pass (vault común de A) o vault_usuarios_password en vars/vault.yml.
+    quiet: true
+  loop: "{{ (nas_usuarios | map(attribute='uid') | list + usuarios_prueba | map(attribute='uid') | list) | unique }}"
+
+- name: Verificar que los discos del RAID estén definidos
+  ansible.builtin.assert:
+    that:
+      - raid_discos | length >= 2
+      - raid_nivel | int in [1, 5]
+      - raid_nivel | int != 5 or raid_discos | length >= 3
+    fail_msg: "RAID {{ raid_nivel }} requiere más discos que {{ raid_discos }}"
+    quiet: true
+
+- name: Probar si el OpenLDAP de Xalapa responde
+  ansible.builtin.wait_for:
+    host: "{{ ldap_uri | regex_replace('^ldaps?://', '') | regex_replace(':.*$', '') }}"
+    port: "{{ 636 if ldap_uri is match('^ldaps://') else 389 }}"
+    timeout: 3
+  register: coatepec_ldap_alcanzable
+  failed_when: false
+  when: correo_auth_modo == 'auto'
+
+- name: Decidir el modo de autenticación del correo
+  vars:
+    coatepec_ldap_ok: >-
+      {{ (coatepec_ldap_alcanzable is not skipped)
+         and ('Timeout' not in (coatepec_ldap_alcanzable.msg | default('')))
+         and ('error' not in (coatepec_ldap_alcanzable.msg | default('') | lower)) }}
+  ansible.builtin.set_fact:
+    coatepec_auth_efectivo: >-
+      {{ correo_auth_modo if correo_auth_modo in ['ldap', 'local']
+         else ('ldap' if (coatepec_ldap_ok | bool and ldap_lector_password | length > 0) else 'local') }}
+
+- name: Informar el modo de autenticación elegido
+  ansible.builtin.debug:
+    msg: "Autenticación del correo: {{ coatepec_auth_efectivo }} (configurado: {{ correo_auth_modo }})"
+
+- name: Exigir contraseña del lector LDAP cuando el modo es ldap
+  ansible.builtin.assert:
+    that: ldap_lector_password | length > 0
+    fail_msg: "Modo ldap sin vault_ldap_lector_password. Pídele a A la cuenta de solo lectura."
+    quiet: true
+  when: coatepec_auth_efectivo == 'ldap'
+
+- name: Verificar que el nodo de control tenga passlib (para hashes de contraseñas)
+  ansible.builtin.command: "{{ ansible_playbook_python }} -c 'import passlib'"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+  register: coatepec_passlib
+  failed_when: false
+
+- name: Detener si falta passlib en el nodo de control
+  ansible.builtin.fail:
+    msg: >-
+      Falta la librería passlib en la máquina donde corres Ansible.
+      Instálala con: sudo apt install python3-passlib   (o: pip install passlib)
+  when: coatepec_passlib.rc != 0

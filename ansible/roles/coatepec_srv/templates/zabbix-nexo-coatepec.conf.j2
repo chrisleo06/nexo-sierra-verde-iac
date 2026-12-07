@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# Elementos de la sede Coatepec para la plantilla de C en Zabbix:
+#   nexo.raid.degradado         -> arreglos con discos fallidos (alerta si > 0)
+#   nexo.raid.discos_activos    -> discos activos en {{ raid_dispositivo }}
+#   nexo.respaldo.edad          -> segundos desde el último respaldo correcto
+#   nexo.respaldo.ultimo_rc     -> código del último respaldo (alerta si != 0)
+#   nexo.correo.cola            -> mensajes en la cola de Postfix
+#   nexo.nas.montado            -> 1 si {{ nas_raiz }} está montado
+UserParameter=nexo.raid.degradado,/usr/local/lib/nexo/zbx_coatepec.sh raid_degradado
+UserParameter=nexo.raid.discos_activos,/usr/local/lib/nexo/zbx_coatepec.sh raid_activos
+UserParameter=nexo.respaldo.edad,/usr/local/lib/nexo/zbx_coatepec.sh respaldo_edad
+UserParameter=nexo.respaldo.ultimo_rc,/usr/local/lib/nexo/zbx_coatepec.sh respaldo_rc
+UserParameter=nexo.correo.cola,/usr/local/lib/nexo/zbx_coatepec.sh cola_correo
+UserParameter=nexo.nas.montado,/usr/local/lib/nexo/zbx_coatepec.sh nas_montado

@@ -1,0 +1,19 @@
+---
+# PLANTILLA SIN SECRETOS REALES. Pasos:
+#   cp vars/vault.yml.ejemplo vars/vault.yml
+#   (editar vars/vault.yml con los valores reales)
+#   ansible-vault encrypt --vault-password-file ../../../.vault_pass vars/vault.yml
+# vars/vault.yml SOLO se sube cifrado (debe empezar con $ANSIBLE_VAULT;1.1;AES256).
+
+# Las contraseñas de los usuarios (vault_usuarios_default_pass) y del lector LDAP
+# (vault_ldap_lector_pass) las define A en el vault común ansible/group_vars/all/vault.yml.
+# Solo si necesitas probar sin el vault de A, descomenta y llena:
+# vault_usuarios_default_pass: "CAMBIAR-minimo-8"
+# vault_ldap_lector_pass: ""
+
+# Usuario de la BD del portal para respaldo/restauración (lo crea C)
+vault_respaldo_db_password: ""
+
+# URL SAS a nivel contenedor de Azure Blob (salida de OpenTofu de C), permisos rwl
+# Ejemplo de forma: https://<cuenta>.blob.core.windows.net/respaldos?sv=...&sig=...
+vault_blob_sas_url: ""

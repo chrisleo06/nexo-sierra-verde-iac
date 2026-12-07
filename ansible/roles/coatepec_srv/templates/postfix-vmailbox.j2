@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Buzones válidos de {{ correo_dominio }} (el valor a la derecha solo indica que existe)
+{% for u in usuarios_prueba %}
+{{ u.correo }}	{{ u.correo.split('@')[1] }}/{{ u.correo.split('@')[0] }}/
+{% endfor %}

@@ -1,0 +1,55 @@
+# {{ ansible_managed }}
+# Postfix - servidor de correo de {{ correo_dominio }} (sede Coatepec)
+compatibility_level = 3.6
+biff = no
+append_dot_mydomain = no
+readme_directory = no
+
+myhostname = {{ coatepec_fqdn }}
+mydomain = {{ correo_dominio }}
+myorigin = $mydomain
+inet_interfaces = all
+inet_protocols = ipv4
+mydestination = $myhostname, localhost.$mydomain, localhost
+mynetworks = {{ correo_redes_confiables | join(' ') }}
+relayhost =
+recipient_delimiter = +
+mailbox_size_limit = 0
+message_size_limit = 26214400
+alias_maps = hash:/etc/aliases
+alias_database = hash:/etc/aliases
+
+# ---------- Dominio virtual: buzones en Dovecot vía LMTP ----------
+virtual_mailbox_domains = {{ correo_dominio }}
+virtual_mailbox_maps = hash:/etc/postfix/vmailbox{% if coatepec_auth_efectivo == 'ldap' %}, ldap:/etc/postfix/ldap-buzones.cf{% endif %}
+
+virtual_alias_maps = hash:/etc/postfix/virtual
+virtual_transport = lmtp:unix:private/dovecot-lmtp
+
+# ---------- TLS ----------
+smtpd_tls_cert_file = {{ correo_tls_dir }}/correo.crt
+smtpd_tls_key_file = {{ correo_tls_dir }}/correo.key
+smtpd_tls_security_level = may
+smtpd_tls_auth_only = yes
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_protocols = >=TLSv1.2
+smtp_tls_security_level = may
+smtp_tls_CApath = /etc/ssl/certs
+
+# ---------- SASL con Dovecot (envío autenticado) ----------
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_auth_enable = yes
+smtpd_sasl_security_options = noanonymous
+
+# ---------- Restricciones: solo la red del laboratorio o usuarios autenticados reenvían ----------
+smtpd_helo_required = yes
+smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
+smtpd_recipient_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
+disable_vrfy_command = yes
+
+# ---------- DKIM (OpenDKIM) ----------
+milter_default_action = accept
+milter_protocol = 6
+smtpd_milters = inet:127.0.0.1:8891
+non_smtpd_milters = $smtpd_milters
