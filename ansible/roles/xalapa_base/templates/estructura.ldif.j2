@@ -39,3 +39,10 @@ loginShell: /bin/bash
 userPassword: {{ vault_usuarios_default_pass }}
 
 {% endfor %}
+
+dn: cn=lector,{{ ldap_base_dn }}
+objectClass: simpleSecurityObject
+objectClass: organizationalRole
+cn: lector
+description: Cuenta de solo lectura para consultas LDAP
+userPassword: {{ vault_ldap_lector_pass }}
