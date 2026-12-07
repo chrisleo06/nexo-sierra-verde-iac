@@ -29,7 +29,14 @@
 
 # 4. Monitoreo Zabbix al final (cuando todos los hosts y el correo ya existen)
 - name: 5. Configurar Zabbix Córdoba (Integrante C)
-  hosts: cordoba_mon
+  hosts: cordoba_linux
   become: yes
   roles:
     - cordoba_mon
+
+# 5. Agentes Zabbix en todos los nodos Linux (Integrante C)
+- name: 6. Instalar Agente Zabbix en todos los nodos Linux (Integrante C)
+  hosts: linux_all
+  become: yes
+  roles:
+    - common_zabbix_agent
