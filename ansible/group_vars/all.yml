@@ -13,7 +13,8 @@ portal_nube_ip: "10.10.40.10"
 # Enlace con Azure y correo
 azure_public_ip: "0.0.0.0"
 wg_azure_public_key: "1D2ZbGRr/7LeAocVI1Shy+oNJtRBVjD+epNi60y4HyQ="
-dkim_public_key: "v=DKIM1; k=rsa; p=PENDIENTE_LLAVE_DE_COATEPEC"
+dkim_selector: "coatepec"
+dkim_public_key: '( "v=DKIM1; h=sha256; k=rsa; " "p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjrnZtKB5EO9+HkZXcjXBEytg4dYsvEV0pShXKveyRFFL2aINjygLzNVcfenvyjipGBKmAOrCR9qGfjAsnPKcCdsJVuKfrklNUiANw9h8/wqdsL/c5nfBc6W6CmrQB5OG9dAIMllJiTU2wdrPqr557QwuwP1s" "RtimPMK3OTT3nybpW/k98qb5xQpBAMAGNka53P3UtXgkvkgDj9Q7Wdd5bzUGIjoDF2QkpoGBEVRpgtugDCupZaBuu6WA/yfx1/fOLx9nN9us03wwIR6/O1KYL1nT6DHyD/pLCmG8DGVAMp9ckyJK6P3DF0F+ravPfjLvZLD9k09CgMptyRVCgaWJvQIDAQAB" )'
 
 # Usuarios de prueba obligatorios
 usuarios_prueba:
