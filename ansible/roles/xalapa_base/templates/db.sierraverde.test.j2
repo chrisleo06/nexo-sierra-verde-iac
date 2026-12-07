@@ -23,4 +23,4 @@ portal              IN      A       {{ portal_nube_ip }}
 ; Registros de autenticacion de correo (U3)
 @                   IN      TXT     "v=spf1 mx ip4:{{ mail_server_ip }} -all"
 _dmarc              IN      TXT     "v=DMARC1; p=quarantine; rua=mailto:admin.ti@{{ dominio }}"
-default._domainkey  IN      TXT     "{{ dkim_public_key | default('v=DKIM1; k=rsa; p=PENDIENTE_LLAVE_DE_COATEPEC') }}"
+{{ dkim_selector }}._domainkey    300    IN    TXT    {{ dkim_public_key }}
