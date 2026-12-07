@@ -10,6 +10,11 @@ nas_server_ip: "10.10.20.10"
 zabbix_server_ip: "10.10.30.20"
 portal_nube_ip: "10.10.40.10"
 
+# Enlace con Azure y correo
+azure_public_ip: "0.0.0.0"
+wg_azure_public_key: "1D2ZbGRr/7LeAocVI1Shy+oNJtRBVjD+epNi60y4HyQ="
+dkim_public_key: "v=DKIM1; k=rsa; p=PENDIENTE_LLAVE_DE_COATEPEC"
+
 # Usuarios de prueba obligatorios
 usuarios_prueba:
   - uid: "admin.ti"
