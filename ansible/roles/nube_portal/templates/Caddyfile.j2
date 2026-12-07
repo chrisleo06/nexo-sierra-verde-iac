@@ -1,0 +1,3 @@
+{{ azure_fqdn | default(':80') }} {
+    reverse_proxy portal-web:5000
+}

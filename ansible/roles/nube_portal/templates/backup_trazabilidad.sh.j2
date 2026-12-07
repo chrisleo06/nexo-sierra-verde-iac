@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Respaldo automático de la BD de trazabilidad hacia NAS (Coatepec) y Azure Blob
+set -euo pipefail
+
+FECHA=$(date +%Y%m%d_%H%M%S)
+BACKUP_FILE="/opt/portal/backups/trazabilidad_${FECHA}.sql.gz"
+NAS_MOUNT="/mnt/nas_nube"
+
+# 1. Dump de PostgreSQL desde el contenedor
+podman exec portal-db pg_dump -U traza trazabilidad | gzip > "${BACKUP_FILE}"
+
+# 2. Copiar al NAS de Coatepec por el túnel WireGuard (vía NFS)
+mkdir -p "${NAS_MOUNT}"
+if ! mountpoint -q "${NAS_MOUNT}"; then
+  mount -t nfs "{{ nas_nfs_export }}" "${NAS_MOUNT}"
+fi
+mkdir -p "${NAS_MOUNT}/respaldos"
+cp "${BACKUP_FILE}" "${NAS_MOUNT}/respaldos/"
+
+# 3. Subir a Azure Blob Storage (requiere az cli autenticado o AZURE_STORAGE_KEY)
+if command -v az >/dev/null 2>&1; then
+  AZURE_STORAGE_ACCOUNT="{{ azure_storage_account | default('') }}" \
+  AZURE_STORAGE_KEY="{{ vault_azure_storage_key }}" \
+  az storage blob upload \
+    --container-name respaldos-trazabilidad \
+    --file "${BACKUP_FILE}" \
+    --name "trazabilidad_${FECHA}.sql.gz" \
+    --overwrite true >/dev/null
+fi
+
+echo "Respaldo completado: ${BACKUP_FILE}"

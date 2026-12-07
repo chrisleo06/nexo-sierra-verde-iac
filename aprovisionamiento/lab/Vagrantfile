@@ -1,0 +1,96 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+# Aprovisionamiento local en VirtualBox para Grupo Sierra Verde Agroindustrial
+# Crea las 4 VMs de las sedes Xalapa, Coatepec y Córdoba (Win + Mon)
+
+Vagrant.configure("2") do |config|
+  # Evitar errores de Guest Additions si no coinciden versiones
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  # ---------------------------------------------------------------------------
+  # 1. Xalapa (Corporativo) — Integrante A
+  # ---------------------------------------------------------------------------
+  config.vm.define "xal-corp01" do |xal|
+    xal.vm.box = ENV.fetch("DEBIAN_BOX", "bento/debian-13")
+    xal.vm.hostname = "xal-corp01.sierraverde.test"
+    xal.vm.network "private_network", ip: "10.10.10.10", netmask: "255.255.0.0"
+
+    xal.vm.provider "virtualbox" do |vb|
+      vb.name = "nexo-xal-corp01"
+      vb.memory = 2048
+      vb.cpus = 2
+    end
+
+    xal.vm.provision "shell", path: "scripts/bootstrap_linux.sh"
+  end
+
+  # ---------------------------------------------------------------------------
+  # 2. Coatepec (Correo + RAID mdadm + NAS) — Integrante B
+  # ---------------------------------------------------------------------------
+  config.vm.define "coa-srv01" do |coa|
+    coa.vm.box = ENV.fetch("DEBIAN_BOX", "bento/debian-13")
+    coa.vm.hostname = "coa-srv01.sierraverde.test"
+    coa.vm.network "private_network", ip: "10.10.20.10", netmask: "255.255.0.0"
+
+    coa.vm.provider "virtualbox" do |vb|
+      vb.name = "nexo-coa-srv01"
+      vb.memory = 2048
+      vb.cpus = 2
+
+      # Dos discos adicionales de 10 GB para el arreglo RAID 1 con mdadm (/dev/sdb, /dev/sdc)
+      disk1 = "./.vagrant/coa_raid_disk1.vdi"
+      disk2 = "./.vagrant/coa_raid_disk2.vdi"
+      unless File.exist?(disk1)
+        vb.customize ["createmedium", "disk", "--filename", disk1, "--size", 10240]
+      end
+      unless File.exist?(disk2)
+        vb.customize ["createmedium", "disk", "--filename", disk2, "--size", 10240]
+      end
+      vb.customize ["storageattach", :id, "--storagectl", "SATA Controller", "--port", 1, "--device", 0, "--type", "hdd", "--medium", disk1]
+      vb.customize ["storageattach", :id, "--storagectl", "SATA Controller", "--port", 2, "--device", 0, "--type", "hdd", "--medium", disk2]
+    end
+
+    coa.vm.provision "shell", path: "scripts/bootstrap_linux.sh"
+  end
+
+  # ---------------------------------------------------------------------------
+  # 3. Córdoba Monitoreo (Zabbix en Podman) — Integrante C
+  # ---------------------------------------------------------------------------
+  config.vm.define "cor-mon01" do |mon|
+    mon.vm.box = ENV.fetch("DEBIAN_BOX", "bento/debian-13")
+    mon.vm.hostname = "cor-mon01.sierraverde.test"
+    mon.vm.network "private_network", ip: "10.10.30.20", netmask: "255.255.0.0"
+
+    mon.vm.provider "virtualbox" do |vb|
+      vb.name = "nexo-cor-mon01"
+      vb.memory = 2048
+      vb.cpus = 2
+    end
+
+    mon.vm.provision "shell", path: "scripts/bootstrap_linux.sh"
+  end
+
+  # ---------------------------------------------------------------------------
+  # 4. Córdoba Windows Server 2025 — Integrante C
+  # Nota: definir WIN2025_BOX con el nombre de su box local (ej. packer/win2025)
+  # ---------------------------------------------------------------------------
+  config.vm.define "cor-win01" do |win|
+    win.vm.box = ENV.fetch("WIN2025_BOX", "gusztavvargadr/windows-server-2025-standard")
+    win.vm.hostname = "cor-win01"
+    win.vm.communicator = "winrm"
+    win.winrm.username = ENV.fetch("WINRM_USER", "vagrant")
+    win.winrm.password = ENV.fetch("WINRM_PASSWORD", "vagrant")
+    win.winrm.transport = :negotiate
+
+    win.vm.network "private_network", ip: "10.10.30.10", netmask: "255.255.0.0"
+
+    win.vm.provider "virtualbox" do |vb|
+      vb.name = "nexo-cor-win01"
+      vb.memory = 3072
+      vb.cpus = 2
+      vb.gui = false
+    end
+
+    win.vm.provision "shell", path: "scripts/bootstrap_winrm.ps1"
+  end
+end

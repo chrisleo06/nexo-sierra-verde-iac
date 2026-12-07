@@ -1,0 +1,10 @@
+[Interface]
+Address = {{ wg_nube_ip }}/24
+ListenPort = {{ wg_port }}
+PrivateKey = {{ vault_wg_nube_private_key }}
+
+[Peer]
+# Peer del laboratorio on-premise (Xalapa)
+PublicKey = {{ vault_wg_lab_public_key }}
+AllowedIPs = {{ wg_lab_ip }}/32, {{ lab_subnets }}
+PersistentKeepalive = 25

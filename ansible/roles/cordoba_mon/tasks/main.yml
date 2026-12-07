@@ -1,2 +1,89 @@
 ---
-# Pendiente: tareas de Zabbix Server y alertas
+# Rol para Córdoba Monitoreo (cor-mon01: 10.10.30.20)
+# Despliega Zabbix Stack en Podman, cliente NFS (U4) y configura alertas + autoregistro
+
+- name: Instalar Podman, podman-compose, nfs-common y python3-requests
+  ansible.builtin.apt:
+    name:
+      - podman
+      - podman-compose
+      - nfs-common
+      - python3-requests
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Crear punto de montaje /mnt/nas para validación cliente Linux (U4)
+  ansible.builtin.file:
+    path: /mnt/nas
+    state: directory
+    mode: "0755"
+
+- name: Montar recurso NFS de Coatepec de forma persistente
+  ansible.posix.mount:
+    path: /mnt/nas
+    src: "{{ nas_nfs_export }}"
+    fstype: nfs
+    opts: defaults,_netdev
+    state: mounted
+  tags: [nas_mount]
+
+- name: Crear directorio base de Zabbix en /opt/zabbix
+  ansible.builtin.file:
+    path: /opt/zabbix
+    state: directory
+    mode: "0755"
+
+- name: Crear directorio pgdata de Zabbix (sin forzar permisos de Postgres)
+  ansible.builtin.file:
+    path: /opt/zabbix/pgdata
+    state: directory
+
+- name: Generar archivo .env de Zabbix (sin secretos en repo)
+  ansible.builtin.template:
+    src: zabbix.env.j2
+    dest: /opt/zabbix/.env
+    mode: "0600"
+  no_log: true
+  notify: Reiniciar stack Zabbix
+
+- name: Copiar compose.yml de Zabbix Server + Web + PostgreSQL
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /opt/zabbix/compose.yml
+    mode: "0644"
+  notify: Reiniciar stack Zabbix
+
+- name: Levantar contenedores de Zabbix con podman-compose
+  ansible.builtin.command:
+    cmd: podman-compose -f /opt/zabbix/compose.yml up -d
+  register: zabbix_up
+  changed_when: "'Started' in zabbix_up.stdout or 'Created' in zabbix_up.stdout"
+
+- name: Esperar a que Zabbix Web responda en el puerto 8080
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:8080/api_jsonrpc.php"
+    method: POST
+    body_format: json
+    body:
+      jsonrpc: "2.0"
+      method: "apiinfo.version"
+      id: 1
+    status_code: 200
+  register: zabbix_api_ready
+  retries: 20
+  delay: 6
+  until: zabbix_api_ready.status == 200
+
+- name: Copiar script de configuración automática (autoregistro, SMTP y SSO)
+  ansible.builtin.template:
+    src: configure_zabbix.py.j2
+    dest: /opt/zabbix/configure_zabbix.py
+    mode: "0700"
+  no_log: true
+
+- name: Ejecutar configuración idempotente vía API de Zabbix
+  ansible.builtin.command:
+    cmd: python3 /opt/zabbix/configure_zabbix.py
+  register: zabbix_cfg
+  changed_when: "'CHANGED' in zabbix_cfg.stdout"

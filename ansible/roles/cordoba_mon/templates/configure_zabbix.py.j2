@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Configura de forma idempotente Media Type SMTP y Autoregistro en Zabbix."""
+import json
+import sys
+import requests
+
+API_URL = "http://127.0.0.1:8080/api_jsonrpc.php"
+USER = "Admin"
+PASS = "zabbix"
+
+
+def rpc(method, params, auth=None):
+    payload = {"jsonrpc": "2.0", "method": method, "params": params, "id": 1}
+    headers = {"Content-Type": "application/json-rpc"}
+    if auth:
+        headers["Authorization"] = f"Bearer {auth}"
+    resp = requests.post(API_URL, json=payload, headers=headers, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    if "error" in data:
+        raise RuntimeError(f"Zabbix API error en {method}: {data['error']}")
+    return data["result"]
+
+
+def main():
+    token = rpc("user.login", {"username": USER, "password": PASS})
+    changed = False
+
+    # 1. Configurar Media Type SMTP apuntando a Coatepec (10.10.20.10)
+    medias = rpc("mediatype.get", {"filter": {"name": "Email-NEXO"}} , token)
+    if not medias:
+        rpc("mediatype.create", {
+            "name": "Email-NEXO",
+            "type": 0,
+            "smtp_server": "{{ mail_server_ip }}",
+            "smtp_port": 25,
+            "smtp_helo": "{{ dominio }}",
+            "smtp_email": "zabbix@{{ dominio }}",
+            "smtp_security": 0,
+            "smtp_authentication": 0
+        }, token)
+        changed = True
+
+    # 2. Configurar Acción de Autoregistro para Linux y Windows
+    actions = rpc("action.get", {"filter": {"name": "Autoregistro NEXO"}}, token)
+    if not actions:
+        groups = rpc("hostgroup.get", {"filter": {"name": ["Linux servers", "Discovered hosts"]}}, token)
+        group_ids = [{"groupid": g["groupid"]} for g in groups] or [{"groupid": "2"}]
+        rpc("action.create", {
+            "name": "Autoregistro NEXO",
+            "eventsource": 2,
+            "status": 0,
+            "filter": {
+                "evaltype": 0,
+                "conditions": [{
+                    "conditiontype": 24,
+                    "operator": 2,
+                    "value": "nexo"
+                }]
+            },
+            "operations": [
+                {"operationtype": 2},
+                {"operationtype": 4, "opgroup": group_ids}
+            ]
+        }, token)
+        changed = True
+
+    print("CHANGED" if changed else "OK")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
