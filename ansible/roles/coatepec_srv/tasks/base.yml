@@ -18,6 +18,24 @@
     regexp: '^127\.0\.1\.1\s'
     state: absent
 
+- name: Servicio que fija la ruta hacia la nube por el túnel de Xalapa
+  ansible.builtin.template:
+    src: nexo-ruta-nube.service.j2
+    dest: /etc/systemd/system/nexo-ruta-nube.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: coatepec_ruta_unidad
+  when: ruta_nube_habilitada | bool
+
+- name: Ruta hacia la nube activa y persistente
+  ansible.builtin.systemd_service:
+    name: nexo-ruta-nube
+    enabled: true
+    state: "{{ 'restarted' if coatepec_ruta_unidad is changed else 'started' }}"
+    daemon_reload: "{{ coatepec_ruta_unidad is changed }}"
+  when: ruta_nube_habilitada | bool
+
 - name: Zona horaria
   community.general.timezone:
     name: "{{ coatepec_zona_horaria }}"
@@ -58,7 +76,6 @@
       - postgresql-client
       - mariadb-client
       # monitoreo y firewall
-      - zabbix-agent
       - nftables
       # herramientas de evidencia y diagnóstico
       - swaks

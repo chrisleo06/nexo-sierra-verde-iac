@@ -17,3 +17,11 @@ vault_respaldo_db_password: ""
 # URL SAS a nivel contenedor de Azure Blob (salida de OpenTofu de C), permisos rwl
 # Ejemplo de forma: https://<cuenta>.blob.core.windows.net/respaldos?sv=...&sig=...
 vault_blob_sas_url: ""
+
+# Llave privada DKIM fija (la pública ya está en group_vars/all.yml como dkim_public_key).
+# Se obtiene de la VM actual con:
+#   ssh debian@10.10.20.10 "sudo cat /etc/opendkim/keys/sierraverde.test/coatepec.private"
+# vault_dkim_llave_privada: |
+#   -----BEGIN PRIVATE KEY-----
+#   ...
+#   -----END PRIVATE KEY-----

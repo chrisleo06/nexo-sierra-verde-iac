@@ -1,4 +1,10 @@
 ---
+- name: Determinar si hay credenciales de Azure Blob
+  ansible.builtin.set_fact:
+    coatepec_blob_configurado: >-
+      {{ respaldo_blob_sas_url | length > 0
+         or (respaldo_blob_cuenta | length > 0 and respaldo_blob_llave | length > 0) }}
+
 - name: Carpetas de estado y configuración de respaldos
   ansible.builtin.file:
     path: "{{ item.ruta }}"
@@ -48,18 +54,23 @@
   no_log: true
   when: respaldo_db_motor == 'mariadb'
 
-- name: Configuración de rclone hacia Azure Blob (SAS del contenedor)
+- name: Configuración de rclone hacia Azure Blob (SAS del contenedor o cuenta + llave)
   ansible.builtin.copy:
     dest: /root/.config/rclone/rclone.conf
     content: |
       [blob]
       type = azureblob
+      {% if respaldo_blob_sas_url | length > 0 %}
       sas_url = {{ respaldo_blob_sas_url }}
+      {% else %}
+      account = {{ respaldo_blob_cuenta }}
+      key = {{ respaldo_blob_llave }}
+      {% endif %}
     owner: root
     group: root
     mode: "0600"
   no_log: true
-  when: respaldo_nube_habilitado | bool and respaldo_blob_sas_url | length > 0
+  when: respaldo_nube_habilitado | bool and coatepec_blob_configurado | bool
 
 - name: Scripts de respaldo y restauración
   ansible.builtin.template:
@@ -106,7 +117,8 @@
   vars:
     coatepec_faltantes: >-
       {{ (['vault_respaldo_db_password'] if respaldo_db_password | length == 0 else [])
-         + (['vault_blob_sas_url'] if (respaldo_nube_habilitado | bool and respaldo_blob_sas_url | length == 0) else []) }}
+         + (['vault_blob_sas_url o azure_storage_account + vault_azure_storage_key']
+            if (respaldo_nube_habilitado | bool and not coatepec_blob_configurado | bool) else []) }}
   ansible.builtin.debug:
     msg: "AVISO: respaldo instalado pero incompleto. Falta: {{ coatepec_faltantes | join(', ') }}. Pídeselo a C y vuelve a ejecutar."
   when: respaldo_habilitado | bool and coatepec_faltantes | length > 0

@@ -88,6 +88,15 @@
     validate: "testparm -s %s"
   notify: Reiniciar smbd
 
+- name: Samba activo (con la configuración nueva antes de probar contraseñas)
+  ansible.builtin.meta: flush_handlers
+
+- name: Samba en ejecución
+  ansible.builtin.systemd_service:
+    name: smbd
+    enabled: true
+    state: started
+
 - name: Consultar usuarios existentes en la base de Samba
   ansible.builtin.command: "pdbedit -u {{ item.uid }}"
   loop: "{{ nas_usuarios }}"
@@ -97,26 +106,33 @@
   changed_when: false
   failed_when: false
 
-- name: Alta de usuarios en Samba (solo los que no existen)
+- name: Probar si la contraseña de Samba coincide con la del vault
+  ansible.builtin.command: "smbclient -L 127.0.0.1 -U {{ item.uid }} -m SMB3"
+  environment:
+    PASSWD: "{{ coatepec_usuarios_password[item.uid] }}"
+  loop: "{{ nas_usuarios }}"
+  loop_control:
+    label: "{{ item.uid }}"
+  register: samba_login
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Alta o actualización de la contraseña en Samba (solo si falta o no coincide)
   ansible.builtin.shell: >-
     set -o pipefail &&
-    printf '%s\n%s\n' "$SMBPW" "$SMBPW" | smbpasswd -s -a {{ item.item.uid }}
+    printf '%s\n%s\n' "$SMBPW" "$SMBPW" | smbpasswd -s -a {{ item.uid }}
   args:
     executable: /bin/bash
   environment:
-    SMBPW: "{{ coatepec_usuarios_password[item.item.uid] }}"
-  loop: "{{ samba_pdbedit.results }}"
+    SMBPW: "{{ coatepec_usuarios_password[item.uid] }}"
+  loop: "{{ nas_usuarios }}"
   loop_control:
-    label: "{{ item.item.uid }}"
-  when: item.rc != 0
+    label: "{{ item.uid }}"
+    index_var: idx
+  when: samba_pdbedit.results[idx].rc != 0 or samba_login.results[idx].rc != 0
   changed_when: true
   no_log: true
-
-- name: Samba activo
-  ansible.builtin.systemd_service:
-    name: smbd
-    enabled: true
-    state: started
 
 # ---------- NFS (clientes Linux) ----------
 - name: Solo NFSv4 (no requiere rpcbind/mountd abiertos en el firewall)

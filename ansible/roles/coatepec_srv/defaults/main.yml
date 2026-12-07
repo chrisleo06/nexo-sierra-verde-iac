@@ -16,6 +16,11 @@ coatepec_ip: "{{ mail_server_ip }}"
 coatepec_zona_horaria: "America/Mexico_City"
 red_laboratorio: "10.10.0.0/16"
 
+# Ruta hacia la nube: el extremo WireGuard del laboratorio es xal-corp01 (10.10.40.1 en wg0)
+ruta_nube_habilitada: true
+ruta_nube_red: "10.10.40.0/24"
+ruta_nube_via: "{{ dns_server_ip }}"
+
 # ----- Usuarios (se toman de group_vars/all.yml -> usuarios_prueba) -----
 # Contraseñas (se acepta cualquiera de las dos formas):
 #  - vault_usuarios_default_pass: una sola contraseña para los tres usuarios
@@ -26,20 +31,21 @@ coatepec_usuarios_password: >-
      else dict(((nas_usuarios | map(attribute='uid') | list) + (usuarios_prueba | map(attribute='uid') | list))
                | unique | zip_longest([], fillvalue=(vault_usuarios_default_pass | default('')))) }}
 
-# UID/GID fijos para que los permisos NFS coincidan en todos los clientes Linux.
+# UID fijos iguales al uidNumber de OpenLDAP (A usa 10000 + posición en usuarios_prueba),
+# para que los permisos NFS coincidan en todos los clientes Linux.
 # 'areas' = carpetas del NAS donde el usuario puede escribir.
 # 'auditor' = solo lectura en todas las áreas.
 nas_usuarios:
   - uid: "admin.ti"
-    uid_num: 20001
+    uid_num: 10001
     areas: ["produccion", "calidad", "comercial", "ti"]
     auditor: false
   - uid: "operador.lotes"
-    uid_num: 20002
+    uid_num: 10002
     areas: ["produccion", "calidad"]
     auditor: false
   - uid: "auditor.sv"
-    uid_num: 20003
+    uid_num: 10003
     areas: []
     auditor: true
 
@@ -72,6 +78,10 @@ correo_tls_dir: "/etc/ssl/nexo"
 correo_tls_dias: 825
 
 # ----- DKIM / SPF / DMARC -----
+# A publica la llave pública DKIM fija en group_vars (dkim_public_key). Para que no cambie
+# al reconstruir la VM, la llave privada se guarda en el vault (vault_dkim_llave_privada).
+# Si está vacía, se genera una nueva la primera vez.
+dkim_llave_privada: "{{ vault_dkim_llave_privada | default('') }}"
 dkim_selector: "coatepec"
 dkim_bits: 2048
 spf_registro: "v=spf1 ip4:{{ mail_server_ip }} -all"
@@ -83,7 +93,8 @@ dmarc_registro: "v=DMARC1; p=quarantine; rua=mailto:dmarc@{{ dominio }}; adkim=s
 # los registros quedan en /etc/opendkim/registros_dns_coatepec.txt.
 # El MX lo publica A (mail.sierraverde.test -> 10.10.20.10); aquí solo SPF, DKIM y DMARC.
 dns_publicar_mx: false
-dns_publicar_en_xalapa: true
+# A publica SPF/DKIM/DMARC directamente en su zona (sin $INCLUDE), por eso va en false.
+dns_publicar_en_xalapa: false
 dns_host_xalapa: "xal-corp01"
 dns_inc_ruta: "/etc/bind/zonas/coatepec_correo.inc"
 dns_zona: "{{ dominio }}"
@@ -121,19 +132,28 @@ respaldo_db_motor: "postgresql"          # postgresql | mariadb
 respaldo_db_host: "{{ portal_nube_ip }}"
 respaldo_db_puerto: "{{ 5432 if respaldo_db_motor == 'postgresql' else 3306 }}"
 respaldo_db_nombre: "trazabilidad"
-respaldo_db_usuario: "respaldo"
-respaldo_db_password: "{{ vault_respaldo_db_password | default('') }}"
+respaldo_db_usuario: "traza"
+# C usa vault_portal_db_password; se aceptan ambos nombres
+respaldo_db_password: "{{ vault_respaldo_db_password | default(vault_portal_db_password | default('')) }}"
 respaldo_dir: "{{ nas_raiz }}/respaldos"
 respaldo_retencion_dias: 14
 respaldo_cron_minuto: "15"
 respaldo_cron_hora: "*/6"
 respaldo_nube_habilitado: true
+# Autenticación con Azure Blob: SAS del contenedor, o cuenta + llave (como en el rol de C)
 respaldo_blob_sas_url: "{{ vault_blob_sas_url | default('') }}"
-respaldo_blob_contenedor: "respaldos"
+respaldo_blob_cuenta: "{{ azure_storage_account | default('') }}"
+respaldo_blob_llave: "{{ vault_azure_storage_key | default('') }}"
+respaldo_blob_contenedor: "respaldos-trazabilidad"
 respaldo_blob_carpeta: "trazabilidad"
 
 # ----- Agente Zabbix (servidor en cor-mon01) -----
 zabbix_agente_habilitado: true
+# agent2 = el mismo agente que instala el rol común de C (common_zabbix_agent); este rol
+#          solo agrega sus elementos en /etc/zabbix/zabbix_agent2.d/
+# classic = agente zabbix-agent propio (solo si el equipo no usa common_zabbix_agent)
+zabbix_agente_tipo: "agent2"
+zabbix_hostname: "{{ coatepec_fqdn }}"
 zabbix_hostmetadata: "Linux nexo coatepec correo nas"
 
 # ----- Firewall -----
