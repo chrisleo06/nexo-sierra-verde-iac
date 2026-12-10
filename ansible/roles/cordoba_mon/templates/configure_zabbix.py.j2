@@ -7,7 +7,7 @@ import requests
 API_URL = "http://127.0.0.1:8080/api_jsonrpc.php"
 USER = "Admin"
 DEFAULT_PASS = "zabbix"
-TARGET_PASS = "{{ vault_zabbix_admin_password }}"
+TARGET_PASS = {{ vault_zabbix_admin_password | to_json }}
 
 
 def rpc(method, params, auth=None):
@@ -31,7 +31,13 @@ def main():
         token = rpc("user.login", {"username": USER, "password": DEFAULT_PASS})
         admins = rpc("user.get", {"filter": {"username": USER}}, token)
         if admins:
-            rpc("user.update", {"userid": admins[0]["userid"], "passwd": TARGET_PASS}, token)
+            rpc("user.update", {
+                "userid": admins[0]["userid"],
+                "passwd": TARGET_PASS,
+                "current_passwd": DEFAULT_PASS,
+            }, token)
+            # Zabbix 7.0 invalida la sesión actual al cambiar la contraseña
+            token = rpc("user.login", {"username": USER, "password": TARGET_PASS})
             changed = True
 
     # 1. Configurar Media Type SMTP apuntando a Coatepec (10.10.20.10)
@@ -100,6 +106,7 @@ def main():
             "name": "Alertas Correo NEXO",
             "eventsource": 0,
             "status": 0,
+            "esc_period": "1h",
             "operations": [
                 {
                     "operationtype": 0,
@@ -110,7 +117,7 @@ def main():
             "recovery_operations": [
                 {
                     "operationtype": 11,
-                    "opmessage": {"default_msg": 1, "mediatypeid": mediatype_id}
+                    "opmessage": {"default_msg": 1}
                 }
             ]
         }, token)
@@ -171,6 +178,11 @@ def main():
             "operations": win_ops
         }, token)
         changed = True
+
+    try:
+        rpc("user.logout", [], token)
+    except Exception:
+        pass
 
     print("CHANGED" if changed else "OK")
 
