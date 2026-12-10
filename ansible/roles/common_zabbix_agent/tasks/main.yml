@@ -1,6 +1,19 @@
 ---
 # Rol transversal: instala y configura Zabbix Agent 2 en todos los nodos Linux
 
+- name: Descargar paquete de repositorio oficial Zabbix 7.0 en Ubuntu 24.04
+  ansible.builtin.get_url:
+    url: "https://repo.zabbix.com/zabbix/7.0/ubuntu/pool/main/z/zabbix-release/zabbix-release_latest_7.0+ubuntu{{ ansible_distribution_version }}_all.deb"
+    dest: /tmp/zabbix-release.deb
+    mode: "0644"
+  when: ansible_distribution == "Ubuntu"
+
+- name: Instalar repositorio oficial Zabbix 7.0 en Ubuntu
+  ansible.builtin.apt:
+    deb: /tmp/zabbix-release.deb
+    state: present
+  when: ansible_distribution == "Ubuntu"
+
 - name: Instalar zabbix-agent2 en Debian/Ubuntu
   ansible.builtin.apt:
     name: zabbix-agent2

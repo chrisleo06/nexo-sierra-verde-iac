@@ -6,7 +6,8 @@ import requests
 
 API_URL = "http://127.0.0.1:8080/api_jsonrpc.php"
 USER = "Admin"
-PASS = "zabbix"
+DEFAULT_PASS = "zabbix"
+TARGET_PASS = "{{ vault_zabbix_admin_password }}"
 
 
 def rpc(method, params, auth=None):
@@ -23,8 +24,15 @@ def rpc(method, params, auth=None):
 
 
 def main():
-    token = rpc("user.login", {"username": USER, "password": PASS})
     changed = False
+    try:
+        token = rpc("user.login", {"username": USER, "password": TARGET_PASS})
+    except RuntimeError:
+        token = rpc("user.login", {"username": USER, "password": DEFAULT_PASS})
+        admins = rpc("user.get", {"filter": {"username": USER}}, token)
+        if admins:
+            rpc("user.update", {"userid": admins[0]["userid"], "passwd": TARGET_PASS}, token)
+            changed = True
 
     # 1. Configurar Media Type SMTP apuntando a Coatepec (10.10.20.10)
     medias = rpc("mediatype.get", {"filter": {"name": "Email-NEXO"}} , token)

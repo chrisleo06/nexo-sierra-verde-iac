@@ -2,5 +2,5 @@
 location            = "southcentralus"
 vm_size             = "Standard_B1s"
 ssh_public_key_path = "~/.ssh/id_ed25519.pub"
-# Cambia a la IP pública de tu laboratorio/casa (ej. "189.203.10.25/32")
-allowed_ssh_cidr    = "0.0.0.0/0"
+# Cambia a tu IP pública actual (puedes verla con: curl -s https://ifconfig.me)/32
+allowed_ssh_cidr    = "200.0.0.1/32"
