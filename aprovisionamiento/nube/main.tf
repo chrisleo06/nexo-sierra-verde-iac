@@ -184,3 +184,21 @@ resource "azurerm_storage_container" "respaldos" {
   storage_account_id    = azurerm_storage_account.respaldos.id
   container_access_type = "private"
 }
+
+data "azurerm_storage_account_blob_container_sas" "respaldos" {
+  connection_string = azurerm_storage_account.respaldos.primary_connection_string
+  container_name    = azurerm_storage_container.respaldos.name
+  https_only        = true
+
+  start  = "2026-12-01T00:00:00Z"
+  expiry = "2027-02-01T00:00:00Z"
+
+  permissions {
+    read   = true
+    add    = true
+    create = true
+    write  = true
+    delete = false
+    list   = true
+  }
+}

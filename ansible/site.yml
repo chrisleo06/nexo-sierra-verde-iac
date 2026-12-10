@@ -5,16 +5,13 @@
 - name: 1. Configurar Sede Xalapa - Corporativo (Integrante A)
   hosts: xalapa
   become: yes
-  tags: [xalapa]
   roles:
     - xalapa_base
-    - common_zabbix_agent
 
-# 2. Sede Coatepec (Correo Postfix/Dovecot, Almacenamiento RAID/NAS y su propio zabbix-agent)
+# 2. Sede Coatepec (Correo Postfix/Dovecot y Almacenamiento RAID/NAS)
 - name: 2. Configurar Sede Coatepec - Correo y NAS (Integrante B)
   hosts: coatepec
   become: yes
-  tags: [coatepec]
   roles:
     - coatepec_srv
 
@@ -22,14 +19,11 @@
 - name: 3. Configurar Portal en Nube (Integrante C)
   hosts: nube
   become: yes
-  tags: [nube]
   roles:
     - nube_portal
-    - common_zabbix_agent
 
 - name: 4. Configurar Windows Server 2025 Córdoba (Integrante C)
   hosts: cordoba_windows
-  tags: [windows]
   roles:
     - cordoba_win
 
@@ -37,7 +31,12 @@
 - name: 5. Configurar Zabbix Córdoba (Integrante C)
   hosts: cordoba_linux
   become: yes
-  tags: [monitoreo]
   roles:
     - cordoba_mon
+
+# 5. Agentes Zabbix en todos los nodos Linux (Integrante C)
+- name: 6. Instalar Agente Zabbix en todos los nodos Linux (Integrante C)
+  hosts: linux_all
+  become: yes
+  roles:
     - common_zabbix_agent

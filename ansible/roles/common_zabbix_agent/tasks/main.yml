@@ -1,29 +1,18 @@
 ---
 # Rol transversal: instala y configura Zabbix Agent 2 en todos los nodos Linux
 
-- name: Verificar si el repositorio oficial de Zabbix 7.0 ya está instalado en Ubuntu
-  ansible.builtin.command:
-    cmd: dpkg-query -s zabbix-release
-  register: zabbix_repo_pkg
-  changed_when: false
-  failed_when: false
-  when: ansible_distribution == 'Ubuntu'
+- name: Descargar paquete de repositorio oficial Zabbix 7.0 en Ubuntu 24.04
+  ansible.builtin.get_url:
+    url: "https://repo.zabbix.com/zabbix/7.0/ubuntu/pool/main/z/zabbix-release/zabbix-release_latest_7.0+ubuntu{{ ansible_distribution_version }}_all.deb"
+    dest: /tmp/zabbix-release.deb
+    mode: "0644"
+  when: ansible_distribution == "Ubuntu"
 
-- name: Instalar repositorio oficial de Zabbix 7.0 en Ubuntu 24.04
+- name: Instalar repositorio oficial Zabbix 7.0 en Ubuntu
   ansible.builtin.apt:
-    deb: "https://repo.zabbix.com/zabbix/7.0/ubuntu/pool/main/z/zabbix-release/zabbix-release_latest_7.0+ubuntu{{ ansible_distribution_version }}_all.deb"
+    deb: /tmp/zabbix-release.deb
     state: present
-  register: zabbix_repo_instalado
-  when:
-    - ansible_distribution == 'Ubuntu'
-    - zabbix_repo_pkg.rc | default(1) != 0
-
-- name: Actualizar caché de apt tras agregar el repositorio de Zabbix 7.0
-  ansible.builtin.apt:
-    update_cache: true
-  when:
-    - ansible_distribution == 'Ubuntu'
-    - zabbix_repo_instalado is changed
+  when: ansible_distribution == "Ubuntu"
 
 - name: Instalar zabbix-agent2 en Debian/Ubuntu
   ansible.builtin.apt:

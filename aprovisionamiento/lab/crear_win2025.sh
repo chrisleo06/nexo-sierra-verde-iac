@@ -34,8 +34,19 @@ if ! command -v genisoimage >/dev/null 2>&1; then
   exit 1
 fi
 
+# Obtener contraseña de Administrador desde variable WINRM_PASSWORD o archivo .vault_pass (sin guardarla en Git)
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+WIN_PASS="${WINRM_PASSWORD:-}"
+if [ -z "${WIN_PASS}" ] && [ -f "${REPO_ROOT}/.vault_pass" ]; then
+  WIN_PASS="$(tr -d '\r\n' < "${REPO_ROOT}/.vault_pass")"
+fi
+if [ -z "${WIN_PASS}" ]; then
+  echo "ERROR: Define WINRM_PASSWORD o crea ${REPO_ROOT}/.vault_pass antes de ejecutar."
+  exit 1
+fi
+
 mkdir -p "${WORK_DIR}"
-cp "${SCRIPT_DIR}/autounattend.xml" "${WORK_DIR}/autounattend.xml"
+sed "s|__WINRM_PASSWORD__|${WIN_PASS}|g" "${SCRIPT_DIR}/autounattend.xml" > "${WORK_DIR}/autounattend.xml"
 cp "${SCRIPT_DIR}/scripts/bootstrap_winrm.ps1" "${WORK_DIR}/bootstrap_winrm.ps1"
 genisoimage -quiet -J -r -V "UNATTEND" -o "${UNATTEND_ISO}" "${WORK_DIR}/autounattend.xml" "${WORK_DIR}/bootstrap_winrm.ps1"
 
