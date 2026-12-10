@@ -9,7 +9,8 @@
     marker: "# {mark} NEXO contrato de red (rol coatepec_srv)"
     block: |
       {% for h in groups['all'] | sort if hostvars[h].ansible_host is defined %}
-      {{ hostvars[h].ansible_host }} {{ h }}.{{ dominio }} {{ h }}
+      {# nube-traza siempre por la IP del túnel; ansible_host puede ser la IP pública temporal de Azure #}
+      {{ portal_nube_ip if h in groups['nube'] | default([]) else hostvars[h].ansible_host }} {{ h }}.{{ dominio }} {{ h }}
       {% endfor %}
 
 - name: Quitar la línea 127.0.1.1 que resuelve el FQDN a loopback

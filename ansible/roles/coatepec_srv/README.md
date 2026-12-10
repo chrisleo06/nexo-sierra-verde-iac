@@ -174,3 +174,14 @@ Genera un OVA en `~/nexo-vms/export/coa-srv01.ova` (OVF 1.0 con manifiesto). Al 
 - Conserva las MAC que imprime el script; la red de la VM depende de ellas.
 - VMware puede pedir `ovftool --lax` por el controlador SATA.
 - En Proxmox se importa con `qm importovf`.
+
+## Firewall y SSH del nodo de control
+
+- `nftables` solo acepta SSH desde `firewall_ssh_origen` (por defecto 10.10.0.0/16) más `firewall_ssh_origen_extra`.
+- Antes de aplicar las reglas, el rol comprueba el origen de la sesión SSH actual. Si queda fuera, aborta sin tocar el firewall.
+- Si el nodo de control sale por otra red (WSL por NAT, por ejemplo), definir `firewall_ssh_origen_extra: ["172.28.0.0/16"]` o enrutar hacia 10.10.20.10 por una interfaz dentro de 10.10.0.0/16.
+- Desactivar la comprobación: `firewall_verificar_origen_ssh: false`.
+
+## /etc/hosts
+
+`nube-traza` se escribe siempre con `portal_nube_ip` (10.10.40.10), aunque el inventario apunte a la IP pública temporal de Azure.

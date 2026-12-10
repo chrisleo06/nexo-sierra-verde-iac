@@ -15,6 +15,9 @@ coatepec_fqdn: "{{ coatepec_hostname }}.{{ dominio }}"
 coatepec_ip: "{{ mail_server_ip }}"
 coatepec_zona_horaria: "America/Mexico_City"
 red_laboratorio: "10.10.0.0/16"
+# IP de nube-traza dentro del túnel WireGuard. Es la que se escribe en /etc/hosts,
+# aunque el inventario apunte a la IP pública de Azure (group_vars/all la redefine igual).
+portal_nube_ip: "10.10.40.10"
 
 # Ruta hacia la nube: el extremo WireGuard del laboratorio es xal-corp01 (10.10.40.1 en wg0)
 ruta_nube_habilitada: true
@@ -160,3 +163,8 @@ zabbix_hostmetadata: "Linux nexo coatepec correo nas"
 firewall_habilitado: true
 firewall_ssh_origen:
   - "{{ red_laboratorio }}"
+# Origen adicional del nodo de control si su IP sale fuera de 10.10.0.0/16 (p. ej. WSL por NAT).
+# Ejemplo: firewall_ssh_origen_extra: ["172.28.0.0/16"]
+firewall_ssh_origen_extra: []
+# Aborta antes de aplicar nftables si la sesión SSH actual quedaría bloqueada.
+firewall_verificar_origen_ssh: true

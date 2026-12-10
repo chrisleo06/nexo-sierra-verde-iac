@@ -1,4 +1,37 @@
 ---
+- name: Pares SSH establecidos hacia este servidor (incluye la sesión de Ansible)
+  ansible.builtin.command: ss -Htn state established '( sport = :22 )'
+  register: coatepec_ssh_pares
+  changed_when: false
+  when: firewall_verificar_origen_ssh | bool
+
+- name: Comprobar que el nodo de control quedará permitido por nftables (evita auto-bloqueo)
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - -c
+      - |
+        import ipaddress, sys
+        ref = sys.argv[1]
+        redes = [ipaddress.ip_network(r, strict=False) for r in sys.argv[2].split(",")]
+        if ref:
+            origenes = [ref]
+        else:
+            origenes = [l.split()[-1].rsplit(":", 1)[0].strip("[]") for l in sys.stdin.read().splitlines() if l.strip()]
+        ok = False
+        for o in origenes:
+            ip = ipaddress.ip_address(o.replace("::ffff:", ""))
+            ok = ok or any(ip.version == n.version and ip in n for n in redes)
+        print("origenes SSH:", ", ".join(origenes) or "ninguno")
+        sys.exit(0 if ok else 1)
+      - "{{ (ansible_facts.get('env', {})).get('SSH_CONNECTION', '').split()[0:1] | join('') }}"
+      - "{{ (firewall_ssh_origen + firewall_ssh_origen_extra) | join(',') }}"
+    stdin: "{{ coatepec_ssh_pares.stdout | default('') }}"
+  register: coatepec_ssh_origen
+  changed_when: false
+  failed_when: coatepec_ssh_origen.rc != 0
+  when: firewall_verificar_origen_ssh | bool
 - name: Reglas nftables de la sede Coatepec (validadas antes de aplicar)
   ansible.builtin.template:
     src: nftables.conf.j2
