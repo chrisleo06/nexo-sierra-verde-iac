@@ -13,6 +13,33 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Configurar ruta persistente hacia la subred WireGuard 10.10.40.0/24 vía Xalapa
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nexo-wg-route.service
+    content: |
+      [Unit]
+      Description=Ruta estática hacia subred WireGuard Azure (10.10.40.0/24) vía xal-corp01
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/ip route replace 10.10.40.0/24 via {{ dns_server_ip }}
+
+      [Install]
+      WantedBy=multi-user.target
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Habilitar y activar ruta estática hacia 10.10.40.0/24
+  ansible.builtin.systemd_service:
+    name: nexo-wg-route.service
+    daemon_reload: true
+    enabled: true
+    state: started
+
 - name: Crear punto de montaje /mnt/nas para validación cliente Linux (U4)
   ansible.builtin.file:
     path: /mnt/nas
@@ -74,6 +101,15 @@
   retries: 20
   delay: 6
   until: zabbix_api_ready.status == 200
+
+- name: Esperar a que PostgreSQL y el esquema inicial de Zabbix estén listos
+  ansible.builtin.command:
+    cmd: podman exec zabbix-postgres psql -U zabbix -d zabbix -tAc "SELECT 1 FROM users WHERE username='Admin';"
+  register: zabbix_db_ready
+  retries: 30
+  delay: 5
+  until: zabbix_db_ready.rc == 0 and '1' in zabbix_db_ready.stdout
+  changed_when: false
 
 - name: Copiar script de configuración automática (autoregistro, SMTP y SSO)
   ansible.builtin.template:

@@ -4,11 +4,15 @@
 - name: Guardar credenciales del NAS de forma idempotente en Windows Credential Manager
   ansible.windows.win_shell: |
     $target = "{{ nas_server_ip }}"
-    $existing = cmdkey /list:$target | Select-String -Pattern $target
+    $existing = cmdkey /list | Select-String -SimpleMatch $target
     if (-not $existing) {
-      cmdkey /add:$target /user:{{ vault_nas_smb_user }} /pass:{{ vault_nas_smb_password }}
+      cmdkey /add:$target /user:$env:SMB_USER /pass:$env:SMB_PASS
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       Write-Output "CHANGED"
     }
+  environment:
+    SMB_USER: "{{ vault_nas_smb_user }}"
+    SMB_PASS: "{{ vault_nas_smb_password }}"
   register: win_cred
   changed_when: "'CHANGED' in win_cred.stdout"
   no_log: true
@@ -16,13 +20,18 @@
 
 - name: "Montar recurso compartido Samba del NAS como unidad Z: de forma persistente"
   ansible.windows.win_shell: |
-    $drive = Get-PSDrive -Name Z -ErrorAction SilentlyContinue
-    if (-not $drive) {
-      net use Z: {{ nas_smb_share }} /persistent:yes
+    $mapping = Get-SmbMapping -LocalPath 'Z:' -ErrorAction SilentlyContinue
+    if (-not $mapping) {
+      net use Z: "{{ nas_smb_share }}" $env:SMB_PASS /user:$env:SMB_USER /persistent:yes
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       Write-Output "CHANGED"
     }
+  environment:
+    SMB_USER: "{{ vault_nas_smb_user }}"
+    SMB_PASS: "{{ vault_nas_smb_password }}"
   register: win_nas
   changed_when: "'CHANGED' in win_nas.stdout"
+  no_log: true
   tags: [nas_mount]
 
 - name: Crear directorio temporal para instalador de Zabbix Agent 2

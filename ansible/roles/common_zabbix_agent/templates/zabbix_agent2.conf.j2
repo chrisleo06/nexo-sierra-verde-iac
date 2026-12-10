@@ -2,7 +2,7 @@
 PidFile=/run/zabbix/zabbix_agent2.pid
 LogFile=/var/log/zabbix/zabbix_agent2.log
 LogFileSize=10
-Server={{ zabbix_server_ip }}
+Server={{ zabbix_server_ip }},127.0.0.1,10.88.0.0/16,10.89.0.0/16
 ServerActive={{ zabbix_server_ip }}
 Hostname={{ inventory_hostname }}.{{ dominio }}
 HostMetadata=linux-nexo

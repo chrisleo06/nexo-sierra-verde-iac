@@ -3,3 +3,14 @@
   service:
     name: bind9
     state: restarted
+
+- name: Reiniciar WireGuard
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0
+    state: restarted
+  when: azure_public_ip is defined and azure_public_ip != '0.0.0.0'
+
+- name: Reiniciar Keycloak
+  ansible.builtin.command:
+    cmd: podman-compose -f /opt/keycloak/docker-compose.yml up -d --force-recreate
+  changed_when: true

@@ -6,26 +6,34 @@ FECHA=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="/opt/portal/backups/trazabilidad_${FECHA}.sql.gz"
 NAS_MOUNT="/mnt/nas_nube"
 
-# 1. Dump de PostgreSQL desde el contenedor
-podman exec portal-db pg_dump -U traza trazabilidad | gzip > "${BACKUP_FILE}"
+# 1. Dump de PostgreSQL desde el contenedor (limpio y restaurable)
+podman exec portal-db pg_dump -U traza --clean --if-exists --no-owner --no-privileges trazabilidad | gzip > "${BACKUP_FILE}"
 
-# 2. Copiar al NAS de Coatepec por el túnel WireGuard (vía NFS)
+# 2. Copiar al NAS de Coatepec por el túnel WireGuard (vía NFSv4)
 mkdir -p "${NAS_MOUNT}"
 if ! mountpoint -q "${NAS_MOUNT}"; then
-  mount -t nfs "{{ nas_nfs_export }}" "${NAS_MOUNT}"
+  mount -t nfs4 "{{ nas_nfs_export }}" "${NAS_MOUNT}"
 fi
-mkdir -p "${NAS_MOUNT}/respaldos"
-cp "${BACKUP_FILE}" "${NAS_MOUNT}/respaldos/"
+mkdir -p "${NAS_MOUNT}/trazabilidad"
+cp "${BACKUP_FILE}" "${NAS_MOUNT}/trazabilidad/"
 
-# 3. Subir a Azure Blob Storage (requiere az cli autenticado o AZURE_STORAGE_KEY)
-if command -v az >/dev/null 2>&1; then
+# 3. Subir a Azure Blob Storage (vía az cli o fallback REST con SAS URL)
+if command -v az >/dev/null 2>&1 && [ -n "{{ azure_storage_account | default('') }}" ]; then
   AZURE_STORAGE_ACCOUNT="{{ azure_storage_account | default('') }}" \
   AZURE_STORAGE_KEY="{{ vault_azure_storage_key }}" \
   az storage blob upload \
     --container-name respaldos-trazabilidad \
     --file "${BACKUP_FILE}" \
-    --name "trazabilidad_${FECHA}.sql.gz" \
+    --name "trazabilidad/trazabilidad_${FECHA}.sql.gz" \
     --overwrite true >/dev/null
+elif [ -n "{{ vault_blob_sas_url | default('') }}" ]; then
+  SAS_URL="{{ vault_blob_sas_url | default('') }}"
+  BASE_URL="${SAS_URL%%\?*}"
+  SAS_QUERY="${SAS_URL#*\?}"
+  curl -fsSL -X PUT \
+    -H "x-ms-blob-type: BlockBlob" \
+    --data-binary "@${BACKUP_FILE}" \
+    "${BASE_URL}/trazabilidad/trazabilidad_${FECHA}.sql.gz?${SAS_QUERY}" >/dev/null
 fi
 
 echo "Respaldo completado: ${BACKUP_FILE}"

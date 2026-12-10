@@ -16,19 +16,22 @@ wg_azure_public_key: "1D2ZbGRr/7LeAocVI1Shy+oNJtRBVjD+epNi60y4HyQ="
 dkim_selector: "coatepec"
 dkim_public_key: '( "v=DKIM1; h=sha256; k=rsa; " "p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjrnZtKB5EO9+HkZXcjXBEytg4dYsvEV0pShXKveyRFFL2aINjygLzNVcfenvyjipGBKmAOrCR9qGfjAsnPKcCdsJVuKfrklNUiANw9h8/wqdsL/c5nfBc6W6CmrQB5OG9dAIMllJiTU2wdrPqr557QwuwP1s" "RtimPMK3OTT3nybpW/k98qb5xQpBAMAGNka53P3UtXgkvkgDj9Q7Wdd5bzUGIjoDF2QkpoGBEVRpgtugDCupZaBuu6WA/yfx1/fOLx9nN9us03wwIR6/O1KYL1nT6DHyD/pLCmG8DGVAMp9ckyJK6P3DF0F+ravPfjLvZLD9k09CgMptyRVCgaWJvQIDAQAB" )'
 
-# Usuarios de prueba obligatorios
+# Usuarios de prueba obligatorios (UID alineados con NAS de Coatepec: 20001-20003)
 usuarios_prueba:
   - uid: "admin.ti"
+    uid_num: 20001
     nombre: "Administrador"
     apellido: "TI"
     correo: "admin.ti@sierraverde.test"
     ou: "Xalapa"
   - uid: "operador.lotes"
+    uid_num: 20002
     nombre: "Operador"
     apellido: "Lotes"
     correo: "operador.lotes@sierraverde.test"
     ou: "Coatepec"
   - uid: "auditor.sv"
+    uid_num: 20003
     nombre: "Auditor"
     apellido: "SierraVerde"
     correo: "auditor.sv@sierraverde.test"

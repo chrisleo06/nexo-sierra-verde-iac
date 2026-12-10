@@ -9,6 +9,8 @@ secrets*
 # Archivos de estado y caché de Terraform / OpenTofu
 *.tfstate
 *.tfstate.*
+*.tfvars
+!*.tfvars.example
 .terraform/
 .terraform.lock.hcl
 

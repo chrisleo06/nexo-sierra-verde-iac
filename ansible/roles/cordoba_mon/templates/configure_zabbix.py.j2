@@ -27,9 +27,9 @@ def main():
     changed = False
 
     # 1. Configurar Media Type SMTP apuntando a Coatepec (10.10.20.10)
-    medias = rpc("mediatype.get", {"filter": {"name": "Email-NEXO"}} , token)
+    medias = rpc("mediatype.get", {"filter": {"name": "Email-NEXO"}}, token)
     if not medias:
-        rpc("mediatype.create", {
+        created = rpc("mediatype.create", {
             "name": "Email-NEXO",
             "type": 0,
             "smtp_server": "{{ mail_server_ip }}",
@@ -37,15 +37,89 @@ def main():
             "smtp_helo": "{{ dominio }}",
             "smtp_email": "zabbix@{{ dominio }}",
             "smtp_security": 0,
-            "smtp_authentication": 0
+            "smtp_authentication": 0,
+            "message_templates": [
+                {
+                    "eventsource": 0,
+                    "recovery": 0,
+                    "subject": "[NEXO ALERTA] {EVENT.SEVERITY}: {EVENT.NAME} en {HOST.NAME}",
+                    "message": "Host: {HOST.NAME}\nProblema: {EVENT.NAME}\nSeveridad: {EVENT.SEVERITY}\nHora: {EVENT.TIME} {EVENT.DATE}"
+                },
+                {
+                    "eventsource": 0,
+                    "recovery": 1,
+                    "subject": "[NEXO RESUELTO] {EVENT.NAME} en {HOST.NAME}",
+                    "message": "Host: {HOST.NAME}\nResuelto: {EVENT.NAME}\nDuracion: {EVENT.DURATION}"
+                }
+            ]
+        }, token)
+        mediatype_id = created["mediatypeids"][0]
+        changed = True
+    else:
+        mediatype_id = medias[0]["mediatypeid"]
+
+    # 1b. Asociar medio Email-NEXO al usuario Admin (envía a alertas@{{ dominio }})
+    admins = rpc("user.get", {"filter": {"username": USER}, "selectMedias": "extend"}, token)
+    if admins:
+        admin_user = admins[0]
+        existing_medias = admin_user.get("medias", [])
+        has_nexo_media = any(str(m.get("mediatypeid")) == str(mediatype_id) for m in existing_medias)
+        if not has_nexo_media:
+            new_medias = [
+                {
+                    "mediatypeid": m["mediatypeid"],
+                    "sendto": m["sendto"],
+                    "active": m["active"],
+                    "severity": m["severity"],
+                    "period": m["period"],
+                }
+                for m in existing_medias
+            ]
+            new_medias.append({
+                "mediatypeid": mediatype_id,
+                "sendto": ["alertas@{{ dominio }}"],
+                "active": 0,
+                "severity": 63,
+                "period": "1-7,00:00-24:00",
+            })
+            rpc("user.update", {"userid": admin_user["userid"], "medias": new_medias}, token)
+            changed = True
+
+    # 1c. Acción de alertas por correo ante disparo de triggers (U1 + U3)
+    alert_actions = rpc("action.get", {"filter": {"name": "Alertas Correo NEXO"}}, token)
+    if not alert_actions and admins:
+        rpc("action.create", {
+            "name": "Alertas Correo NEXO",
+            "eventsource": 0,
+            "status": 0,
+            "operations": [
+                {
+                    "operationtype": 0,
+                    "opmessage": {"default_msg": 1, "mediatypeid": mediatype_id},
+                    "opmessage_usr": [{"userid": admins[0]["userid"]}]
+                }
+            ],
+            "recovery_operations": [
+                {
+                    "operationtype": 11,
+                    "opmessage": {"default_msg": 1, "mediatypeid": mediatype_id}
+                }
+            ]
         }, token)
         changed = True
 
-    # 2. Configurar Acción de Autoregistro para Linux y Windows
+    # 2. Configurar Acción de Autoregistro para Linux (vinculando plantilla oficial)
     actions = rpc("action.get", {"filter": {"name": "Autoregistro NEXO"}}, token)
     if not actions:
         groups = rpc("hostgroup.get", {"filter": {"name": ["Linux servers", "Discovered hosts"]}}, token)
         group_ids = [{"groupid": g["groupid"]} for g in groups] or [{"groupid": "2"}]
+        linux_tpls = rpc("template.get", {"filter": {"host": ["Linux by Zabbix agent", "Linux by Zabbix agent active"]}}, token)
+        ops = [
+            {"operationtype": 2},
+            {"operationtype": 4, "opgroup": group_ids}
+        ]
+        if linux_tpls:
+            ops.append({"operationtype": 6, "optemplate": [{"templateid": linux_tpls[0]["templateid"]}]})
         rpc("action.create", {
             "name": "Autoregistro NEXO",
             "eventsource": 2,
@@ -55,13 +129,38 @@ def main():
                 "conditions": [{
                     "conditiontype": 24,
                     "operator": 2,
-                    "value": "nexo"
+                    "value": "linux-nexo"
                 }]
             },
-            "operations": [
-                {"operationtype": 2},
-                {"operationtype": 4, "opgroup": group_ids}
-            ]
+            "operations": ops
+        }, token)
+        changed = True
+
+    # 3. Configurar Acción de Autoregistro para Windows Server 2025 (vinculando plantilla oficial)
+    win_actions = rpc("action.get", {"filter": {"name": "Autoregistro NEXO Windows"}}, token)
+    if not win_actions:
+        win_groups = rpc("hostgroup.get", {"filter": {"name": ["Windows servers", "Discovered hosts"]}}, token)
+        win_group_ids = [{"groupid": g["groupid"]} for g in win_groups] or [{"groupid": "2"}]
+        win_tpls = rpc("template.get", {"filter": {"host": ["Windows by Zabbix agent", "Windows by Zabbix agent active"]}}, token)
+        win_ops = [
+            {"operationtype": 2},
+            {"operationtype": 4, "opgroup": win_group_ids}
+        ]
+        if win_tpls:
+            win_ops.append({"operationtype": 6, "optemplate": [{"templateid": win_tpls[0]["templateid"]}]})
+        rpc("action.create", {
+            "name": "Autoregistro NEXO Windows",
+            "eventsource": 2,
+            "status": 0,
+            "filter": {
+                "evaltype": 0,
+                "conditions": [{
+                    "conditiontype": 24,
+                    "operator": 2,
+                    "value": "windows-nexo"
+                }]
+            },
+            "operations": win_ops
         }, token)
         changed = True
 

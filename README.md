@@ -32,9 +32,46 @@ Cada integrante desarrolla exclusivamente dentro de su carpeta asignada para evi
 * **Integrante B:** `ansible/roles/coatepec_srv/`
 * **Integrante C:** `aprovisionamiento/nube/`, `ansible/roles/cordoba_win/`, `ansible/roles/cordoba_mon/` y `ansible/roles/nube_portal/`
 
-## 4. Punto de Entrada Único (Ejecución)
+## 4. Prerrequisitos del Nodo de Control (WSL)
 
-1. Crear el archivo `.vault_pass` en la raíz con la clave maestra compartida por el equipo (ignorado por Git).
-2. Levantar toda la infraestructura desde cero:
+El despliegue se ejecuta desde **WSL (Ubuntu/Debian)** controlando **VMware Workstation Pro** (4 VMs locales) y **Azure** mediante OpenTofu + Azure CLI:
+
+1. **Herramientas del sistema y Python:**
    ```bash
-   make up
+   sudo apt update && sudo apt install -y ansible python3-winrm python3-requests-ntlm python3-passlib
+   ```
+   Además deben estar instalados en el `PATH`:
+   * `tofu` (OpenTofu >= 1.6)
+   * `az` (Azure CLI autenticado con `az login` sobre la suscripción educativa)
+   * Llave SSH pública en `~/.ssh/id_ed25519.pub` (o la ruta configurada en `aprovisionamiento/nube/terraform.tfvars`)
+
+2. **Colecciones de Ansible requeridas:**
+   ```bash
+   ansible-galaxy collection install ansible.posix community.general ansible.windows
+   ```
+
+3. **Variables y secretos locales (fuera de Git):**
+   * Crear `.vault_pass` en la raíz del repositorio con la clave maestra del equipo (ignorado por Git).
+   * Copiar `aprovisionamiento/nube/terraform.tfvars.example` a `aprovisionamiento/nube/terraform.tfvars` (ignorado por Git) y ajustar `allowed_ssh_cidr` y `ssh_public_key_path` (`location = "northcentralus"`, `vm_size = "Standard_B2als_v2"`).
+
+## 5. Punto de Entrada Único (Targets del `Makefile`)
+
+* **Construir toda la infraestructura desde cero** (VMs locales en VMware + recursos en Azure con OpenTofu + configuración Ansible con inyección dinámica de IP, FQDN y credenciales de Azure Blob):
+  ```bash
+  make up
+  ```
+* **Validar idempotencia** (re-ejecuta Ansible sobre el entorno desplegado; debe reportar `changed=0`):
+  ```bash
+  make test
+  ```
+* **Destruir limpiamente la infraestructura** (elimina recursos de Azure con OpenTofu, VMs locales y el inventario temporal `/tmp/nexo_nube_ip.ini`):
+  ```bash
+  make destroy
+  ```
+
+### Validaciones sin levantar infraestructura
+```bash
+cd ansible && ansible-playbook site.yml --syntax-check --vault-password-file ../.vault_pass && cd ..
+make -n up
+bash pruebas/verificar_secretos.sh
+```

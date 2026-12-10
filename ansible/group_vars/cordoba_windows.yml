@@ -1,0 +1,3 @@
+---
+ansible_port: 5986
+ansible_password: "{{ vault_winrm_password }}"

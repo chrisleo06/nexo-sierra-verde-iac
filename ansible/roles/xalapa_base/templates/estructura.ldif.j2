@@ -32,8 +32,8 @@ cn: {{ usr.nombre }} {{ usr.apellido }}
 sn: {{ usr.apellido }}
 givenName: {{ usr.nombre }}
 mail: {{ usr.correo }}
-uidNumber: {{ 10000 + loop.index }}
-gidNumber: 10000
+uidNumber: {{ usr.uid_num | default(20000 + loop.index) }}
+gidNumber: 21000
 homeDirectory: /home/{{ usr.uid }}
 loginShell: /bin/bash
 userPassword: {{ vault_usuarios_default_pass }}

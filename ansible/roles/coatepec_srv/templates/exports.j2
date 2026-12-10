@@ -1,4 +1,6 @@
 # {{ ansible_managed }}
-# NFSv4 - recurso del NAS para clientes Linux del laboratorio
+# NFSv4 - recurso del NAS para clientes Linux del laboratorio y respaldo desde nube-traza
 {{ nas_raiz }} {% for c in nfs_clientes %}{{ c }}({{ nfs_opciones }}){{ ' ' if not loop.last else '' }}{% endfor %}
+
+{{ respaldo_dir }} {{ portal_nube_ip }}(rw,sync,no_subtree_check,no_root_squash)
 

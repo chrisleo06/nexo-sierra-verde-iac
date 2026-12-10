@@ -1,4 +1,30 @@
 ---
+- name: Instalar debconf-utils para preconfigurar slapd de forma no interactiva
+  ansible.builtin.apt:
+    name: debconf-utils
+    state: present
+    update_cache: yes
+
+- name: Verificar si slapd ya está configurado en el servidor
+  ansible.builtin.stat:
+    path: /etc/ldap/slapd.d
+  register: slapd_configurado
+
+- name: Preconfigurar slapd en debconf antes de la instalación
+  ansible.builtin.debconf:
+    name: slapd
+    question: "{{ item.question }}"
+    value: "{{ item.value }}"
+    vtype: "{{ item.vtype }}"
+  loop:
+    - { question: "slapd/domain", value: "{{ dominio }}", vtype: "string" }
+    - { question: "slapd/password1", value: "{{ vault_ldap_admin_pass }}", vtype: "password" }
+    - { question: "slapd/password2", value: "{{ vault_ldap_admin_pass }}", vtype: "password" }
+    - { question: "slapd/internal/adminpw", value: "{{ vault_ldap_admin_pass }}", vtype: "password" }
+    - { question: "slapd/internal/generated_adminpw", value: "{{ vault_ldap_admin_pass }}", vtype: "password" }
+  when: not slapd_configurado.stat.exists
+  no_log: true
+
 - name: Instalar paquetes de DNS, LDAP, WireGuard y contenedores
   apt:
     name:
@@ -14,6 +40,23 @@
     update_cache: yes
 
 # Configuracion DNS
+- name: Crear directorio de archivos $INCLUDE de Bind9
+  ansible.builtin.file:
+    path: /etc/bind/zonas
+    state: directory
+    owner: root
+    group: bind
+    mode: "0755"
+
+- name: Inicializar archivo $INCLUDE de registros de correo si aún no existe
+  ansible.builtin.copy:
+    dest: /etc/bind/zonas/coatepec_correo.inc
+    content: "; Pendiente de publicacion automatica desde coatepec_srv\n"
+    owner: root
+    group: bind
+    mode: "0644"
+    force: false
+
 - name: Copiar configuracion de zona local en Bind9
   template:
     src: named.conf.local.j2
@@ -50,12 +93,16 @@
     src: estructura.ldif.j2
     dest: /tmp/estructura_sierraverde.ldif
     mode: "0600"
+  no_log: true
 
 - name: Cargar OUs y usuarios de prueba en OpenLDAP (idempotente)
   command: ldapadd -x -c -D "cn=admin,{{ ldap_base_dn }}" -w "{{ vault_ldap_admin_pass }}" -f /tmp/estructura_sierraverde.ldif
   register: resultado_ldap
-  changed_when: "'adding new entry' in resultado_ldap.stdout"
+  changed_when: >-
+    (resultado_ldap.stdout_lines | select('search', '^adding new entry') | list | length)
+    > (resultado_ldap.stderr_lines | select('search', 'Already exists') | list | length)
   failed_when: resultado_ldap.rc not in [0, 68]
+  no_log: true
 
 # Configuracion de contenedor Keycloak
 - name: Crear directorio de trabajo para Keycloak
@@ -64,11 +111,31 @@
     state: directory
     mode: "0755"
 
+- name: Crear directorio de importación automática de realms para Keycloak
+  ansible.builtin.file:
+    path: /opt/keycloak/import
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0700"
+
+- name: Generar plantilla de importación del realm sierraverde (LDAP + SSO)
+  ansible.builtin.template:
+    src: realm-export.json.j2
+    dest: /opt/keycloak/import/realm-export.json
+    owner: "1000"
+    group: "1000"
+    mode: "0600"
+  no_log: true
+  notify: Reiniciar Keycloak
+
 - name: Copiar compose de Keycloak
   template:
     src: keycloak-compose.yml.j2
     dest: /opt/keycloak/docker-compose.yml
     mode: "0640"
+  no_log: true
+  notify: Reiniciar Keycloak
 
 - name: Levantar contenedor de Keycloak
   command: podman-compose -f /opt/keycloak/docker-compose.yml up -d
@@ -76,6 +143,13 @@
   changed_when: "'Creating' in salida_kc.stderr or 'Starting' in salida_kc.stderr"
 
 # -Tunel Wireguard Lab - Azure
+- name: Habilitar IP forwarding persistente para enrutar la subred WireGuard 10.10.40.0/24
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    state: present
+    sysctl_set: true
+
 - name: Copiar configuracion del peer WireGuard de laboratorio
   template:
     src: wg0.conf.j2
@@ -83,6 +157,8 @@
     owner: root
     group: root
     mode: "0600"
+  no_log: true
+  notify: Reiniciar WireGuard
 
 - name: Habilitar interfaz wg0 de WireGuard
   service:

@@ -5,7 +5,7 @@ services:
     image: quay.io/keycloak/keycloak:26.0
     container_name: sso-keycloak
     restart: unless-stopped
-    command: start-dev
+    command: start-dev --import-realm
     environment:
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: "{{ vault_keycloak_admin_pass }}"
@@ -15,6 +15,7 @@ services:
       - "8080:8080"
     volumes:
       - keycloak_data:/opt/keycloak/data
+      - /opt/keycloak/import:/opt/keycloak/data/import:ro
 
 volumes:
   keycloak_data:

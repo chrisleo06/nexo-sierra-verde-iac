@@ -5,6 +5,8 @@ services:
     restart: always
     env_file:
       - .env
+    ports:
+      - "{{ wg_nube_ip }}:5432:5432"
     volumes:
       - /opt/portal/pgdata:/var/lib/postgresql/data:Z
 

@@ -20,7 +20,5 @@ zabbix              IN      A       {{ zabbix_server_ip }}
 nube-traza          IN      A       {{ portal_nube_ip }}
 portal              IN      A       {{ portal_nube_ip }}
 
-; Registros de autenticacion de correo (U3)
-@                   IN      TXT     "v=spf1 mx ip4:{{ mail_server_ip }} -all"
-_dmarc              IN      TXT     "v=DMARC1; p=quarantine; rua=mailto:admin.ti@{{ dominio }}"
-{{ dkim_selector }}._domainkey    300    IN    TXT    {{ dkim_public_key }}
+; Registros de autenticacion de correo (U3: SPF, DKIM y DMARC publicados por coatepec_srv)
+$INCLUDE /etc/bind/zonas/coatepec_correo.inc
