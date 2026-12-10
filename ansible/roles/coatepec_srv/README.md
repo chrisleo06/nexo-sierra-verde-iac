@@ -5,7 +5,7 @@ Servidor `coa-srv01.sierraverde.test` (10.10.20.10, Debian 13). El rol configura
 - **Correo (U3):** Postfix + Dovecot 2.4 + OpenDKIM para `@sierraverde.test`, con SPF, DKIM y DMARC publicados por código en el Bind9 de Xalapa.
 - **Almacenamiento (U4):** RAID 1 con `mdadm` (`/dev/sdb` y `/dev/sdc`) montado en `/srv/nas`, más un NAS Samba (Windows) y NFSv4 (Linux) con permisos por área.
 - **Respaldos (U4):** respaldo automático de la BD del portal de trazabilidad hacia el NAS y Azure Blob, con un script de restauración probado.
-- **Monitoreo (U1):** agente Zabbix con autorregistro y elementos propios (RAID degradado, edad del respaldo, cola de correo).
+- **Monitoreo (U1):** elementos propios para Zabbix (RAID degradado, edad del respaldo, cola de correo) sobre el `zabbix-agent2` que instala el rol común de C. Con `zabbix_agente_tipo: classic` instala su propio agente.
 - **Firewall:** nftables que solo acepta conexiones desde 10.10.0.0/16.
 
 La VM se crea con `aprovisionamiento/local/virtualbox/vbox_debian.sh`, a partir de la imagen cloud oficial de Debian 13 y cloud-init, sin instalador ni pasos manuales.
@@ -33,6 +33,7 @@ Secretos que usa el rol:
 - `vault_ldap_lector_pass`: contraseña de `cn=lector,dc=sierraverde,dc=test`. También está en el vault común de A.
 - `vault_respaldo_db_password`: contraseña del usuario dueño de la BD del portal (la da C). Va en `vars/vault.yml` de este rol.
 - `vault_blob_sas_url`: SAS a nivel contenedor de Azure Blob, con permisos rwl (salida de OpenTofu de C). Va en `vars/vault.yml` de este rol.
+- `vault_dkim_llave_privada`: llave privada DKIM fija, correspondiente al `dkim_public_key` que A publica. Va en `vars/vault.yml`. Sin ella, cada VM nueva genera otra llave y deja de coincidir con el DNS.
 - Opcional: `vault_usuarios_password` (diccionario uid: contraseña) en `vars/vault.yml`. Tiene prioridad sobre la contraseña común; solo úsalo para probar sin el vault de A.
 
 Mientras falten los secretos de A o C, el rol funciona igual: el correo usa el modo local, el respaldo queda instalado y avisa que le faltan datos, y los registros DNS quedan en un archivo local.
@@ -45,7 +46,7 @@ Mientras falten los secretos de A o C, el rol funciona igual: el correo usa el m
 - `nfs_clientes`: IPs de los clientes Linux autorizados (por defecto xal-corp01 y cor-mon01).
 - `respaldo_db_motor`: `postgresql` o `mariadb`, según lo que use C.
 - `respaldo_cron_hora`, `respaldo_retencion_dias`: frecuencia y retención de los respaldos.
-- `dns_inc_ruta`: archivo `$INCLUDE` que se escribe en Xalapa.
+- `dns_publicar_en_xalapa`: `false` por defecto, porque A publica SPF, DKIM y DMARC directamente en su zona. Con `true` se usa el archivo `$INCLUDE` de `dns_inc_ruta`.
 - `dns_publicar_mx`: `false` por defecto, porque el MX lo publica A.
 
 ## Lo que necesito de los otros integrantes
@@ -55,19 +56,24 @@ Mientras falten los secretos de A o C, el rol funciona igual: el correo usa el m
 - Como el rol de A corre antes, A debe crear ese archivo vacío si no existe (`force: no`). Sin él, Bind9 no carga la zona.
 - A publica el MX (`mail.sierraverde.test` → 10.10.20.10). Este rol solo publica SPF, DKIM y DMARC.
 - El vault común debe estar en `ansible/group_vars/all/vault.yml`. Si queda en `ansible/group_vars/vault.yml`, Ansible no lo carga.
-- `uidNumber` de los usuarios LDAP iguales a los del NAS: admin.ti 20001, operador.lotes 20002, auditor.sv 20003.
+- El NAS usa los mismos `uidNumber` que LDAP (10001, 10002 y 10003, en el orden de `usuarios_prueba`).
+- La zona no debe traer SPF, DMARC ni `default._domainkey`; los publica este rol. Dos registros SPF o DMARC invalidan ambos.
 - Que su `crear_vms.sh` llame a: `bash aprovisionamiento/local/virtualbox/vbox_debian.sh crear coa-srv01`
 - Que su `destruir_vms.sh` llame a: `bash aprovisionamiento/local/virtualbox/vbox_debian.sh destruir coa-srv01`
 
 **Integrante C (Córdoba y nube):**
-- Usuario `respaldo` en la BD del portal, con permiso de leer y restaurar, accesible desde 10.10.20.10 por el túnel. Si usa PostgreSQL, que fije la imagen `postgres:17`: el `pg_dump` de Debian 13 es la versión 17 y no respalda servidores más nuevos.
-- La SAS del contenedor `respaldos` de Azure Blob, como salida de OpenTofu.
-- Que el extremo del túnel WireGuard en el laboratorio enrute 10.10.40.0/24 hacia coa-srv01.
+- BD del portal: PostgreSQL 16, base `trazabilidad`, usuario `traza`, contraseña `vault_portal_db_password` (vault común). Este rol ya usa esos valores.
+- Publicar el puerto 5432 del contenedor `portal-db` solo en la IP del túnel: `"10.10.40.10:5432:5432"`. Hoy no está publicado y el respaldo no puede conectarse.
+- Quitar del `backup_trazabilidad.sh` de la nube el montaje NFS hacia el NAS. Duplica este respaldo y falla: el NFS no autoriza a 10.10.40.10 y `root_squash` impide escribir.
+- Azure Blob: contenedor `respaldos-trazabilidad`. Este rol se autentica con `azure_storage_account` (nombre de la cuenta, salida `storage_account_name` de OpenTofu) y `vault_azure_storage_key`, o con `vault_blob_sas_url`.
+- Túnel: el extremo del laboratorio es xal-corp01. Este rol agrega la ruta `10.10.40.0/24 via 10.10.10.10` (`ruta_nube_via`).
 - Corregir `site.yml`: el play de Zabbix usa `hosts: cordoba_mon`, pero el grupo del inventario se llama `cordoba_linux`.
+- No aplicar el rol `common_zabbix_agent` (zabbix-agent2) a coa-srv01: este rol ya instala `zabbix-agent` en el puerto 10050 y chocarían.
 - En Zabbix:
-  - Acción de autorregistro con HostMetadata que contenga `nexo`.
-  - Media type de correo: SMTP `10.10.20.10`, puerto 25, sin autenticación, remitente `zabbix@sierraverde.test`, destinatario `alertas@sierraverde.test`.
-- Montar el NAS en Windows desde `\\10.10.20.10\nas` con el usuario `operador.lotes` (o `admin.ti`) y su contraseña del vault.
+  - La acción de autorregistro ("nexo" en HostMetadata) debe vincular plantillas.
+  - El media type `Email-NEXO` debe asignarse al usuario Admin con destino `alertas@sierraverde.test`.
+  - Debe existir una acción de disparadores que envíe correo.
+- Windows: `vault_nas_smb_user` debe ser un usuario del NAS (por ejemplo `operador.lotes`), y `vault_nas_smb_password` la misma contraseña de `vault_usuarios_default_pass`.
 
 ## Elementos para la plantilla de Zabbix
 
@@ -168,3 +174,14 @@ Genera un OVA en `~/nexo-vms/export/coa-srv01.ova` (OVF 1.0 con manifiesto). Al 
 - Conserva las MAC que imprime el script; la red de la VM depende de ellas.
 - VMware puede pedir `ovftool --lax` por el controlador SATA.
 - En Proxmox se importa con `qm importovf`.
+
+## Firewall y SSH del nodo de control
+
+- `nftables` solo acepta SSH desde `firewall_ssh_origen` (por defecto 10.10.0.0/16) más `firewall_ssh_origen_extra`.
+- Antes de aplicar las reglas, el rol comprueba el origen de la sesión SSH actual. Si queda fuera, aborta sin tocar el firewall.
+- Si el nodo de control sale por otra red (WSL por NAT, por ejemplo), definir `firewall_ssh_origen_extra: ["172.28.0.0/16"]` o enrutar hacia 10.10.20.10 por una interfaz dentro de 10.10.0.0/16.
+- Desactivar la comprobación: `firewall_verificar_origen_ssh: false`.
+
+## /etc/hosts
+
+`nube-traza` se escribe siempre con `portal_nube_ip` (10.10.40.10), aunque el inventario apunte a la IP pública temporal de Azure.

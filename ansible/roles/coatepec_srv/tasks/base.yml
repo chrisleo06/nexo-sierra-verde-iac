@@ -9,7 +9,8 @@
     marker: "# {mark} NEXO contrato de red (rol coatepec_srv)"
     block: |
       {% for h in groups['all'] | sort if hostvars[h].ansible_host is defined %}
-      {{ portal_nube_ip if h == 'nube-traza' else hostvars[h].ansible_host }} {{ h }}.{{ dominio }} {{ h }}
+      {# nube-traza siempre por la IP del túnel; ansible_host puede ser la IP pública temporal de Azure #}
+      {{ portal_nube_ip if h in groups['nube'] | default([]) else hostvars[h].ansible_host }} {{ h }}.{{ dominio }} {{ h }}
       {% endfor %}
 
 - name: Quitar la línea 127.0.1.1 que resuelve el FQDN a loopback
@@ -18,16 +19,27 @@
     regexp: '^127\.0\.1\.1\s'
     state: absent
 
+- name: Servicio que fija la ruta hacia la nube por el túnel de Xalapa
+  ansible.builtin.template:
+    src: nexo-ruta-nube.service.j2
+    dest: /etc/systemd/system/nexo-ruta-nube.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: coatepec_ruta_unidad
+  when: ruta_nube_habilitada | bool
+
+- name: Ruta hacia la nube activa y persistente
+  ansible.builtin.systemd_service:
+    name: nexo-ruta-nube
+    enabled: true
+    state: "{{ 'restarted' if coatepec_ruta_unidad is changed else 'started' }}"
+    daemon_reload: "{{ coatepec_ruta_unidad is changed }}"
+  when: ruta_nube_habilitada | bool
+
 - name: Zona horaria
   community.general.timezone:
     name: "{{ coatepec_zona_horaria }}"
-
-- name: Instalar debconf-utils antes de preconfigurar Postfix
-  ansible.builtin.apt:
-    name: debconf-utils
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
 
 - name: Preconfigurar Postfix para instalación no interactiva
   ansible.builtin.debconf:
@@ -65,7 +77,6 @@
       - postgresql-client
       - mariadb-client
       # monitoreo y firewall
-      - zabbix-agent
       - nftables
       # herramientas de evidencia y diagnóstico
       - swaks
@@ -76,30 +87,3 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
-
-- name: Configurar ruta persistente hacia la subred WireGuard 10.10.40.0/24 vía Xalapa
-  ansible.builtin.copy:
-    dest: /etc/systemd/system/nexo-wg-route.service
-    content: |
-      [Unit]
-      Description=Ruta estática hacia subred WireGuard Azure (10.10.40.0/24) vía xal-corp01
-      After=network-online.target
-      Wants=network-online.target
-
-      [Service]
-      Type=oneshot
-      RemainAfterExit=yes
-      ExecStart=/usr/sbin/ip route replace 10.10.40.0/24 via {{ dns_server_ip }}
-
-      [Install]
-      WantedBy=multi-user.target
-    owner: root
-    group: root
-    mode: "0644"
-
-- name: Habilitar y activar ruta estática hacia 10.10.40.0/24
-  ansible.builtin.systemd_service:
-    name: nexo-wg-route.service
-    daemon_reload: true
-    enabled: true
-    state: started

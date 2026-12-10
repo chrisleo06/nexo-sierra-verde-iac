@@ -62,13 +62,27 @@
     group: opendkim
     mode: "0750"
 
-- name: Generar llave DKIM (solo la primera vez; nunca se sube al repositorio)
+- name: Instalar la llave privada DKIM guardada en el vault (estable entre reconstrucciones)
+  ansible.builtin.copy:
+    content: "{{ dkim_llave_privada | trim }}\n"
+    dest: "/etc/opendkim/keys/{{ correo_dominio }}/{{ dkim_selector }}.private"
+    owner: opendkim
+    group: opendkim
+    mode: "0600"
+    # Si la llave del vault está mal pegada, no se instala y se conserva la anterior
+    validate: "openssl pkey -in %s -noout"
+  no_log: true
+  when: dkim_llave_privada | length > 0
+  notify: Reiniciar opendkim
+
+- name: Generar llave DKIM (solo si no hay una en el vault y es la primera vez)
   ansible.builtin.command: >-
     opendkim-genkey -b {{ dkim_bits }} -h sha256 -r
     -s {{ dkim_selector }} -d {{ correo_dominio }}
     -D /etc/opendkim/keys/{{ correo_dominio }}
   args:
     creates: "/etc/opendkim/keys/{{ correo_dominio }}/{{ dkim_selector }}.private"
+  when: dkim_llave_privada | length == 0
   notify: Reiniciar opendkim
 
 - name: Permisos de la llave privada DKIM
@@ -109,6 +123,19 @@
     executable: /bin/bash
   register: dkim_publica
   changed_when: false
+
+- name: Comparar la llave DKIM del servidor con la que publica Xalapa (dkim_public_key)
+  vars:
+    coatepec_dkim_publicada: >-
+      {{ ((dkim_public_key | default('')) | regex_findall('"([^"]*)"') | join('')).split('p=') | last | trim }}
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'DKIM OK: la llave del servidor coincide con la publicada en el DNS de Xalapa.'
+         if coatepec_dkim_publicada == dkim_publica.stdout | trim
+         else 'AVISO DKIM: la llave del servidor NO coincide con dkim_public_key de group_vars. '
+              ~ 'Guarda la llave privada en vault_dkim_llave_privada o actualiza dkim_public_key '
+              ~ 'con el contenido de /etc/opendkim/registros_dns_coatepec.txt.' }}
+  when: dkim_public_key is defined
 
 - name: Registros DNS del correo (copia local de referencia y evidencia)
   ansible.builtin.template:

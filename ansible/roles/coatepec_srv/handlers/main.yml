@@ -66,6 +66,11 @@
     name: zabbix-agent
     state: restarted
 
+- name: Reiniciar zabbix-agent2
+  ansible.builtin.systemd_service:
+    name: zabbix-agent2
+    state: restarted
+
 - name: Recargar nftables
   ansible.builtin.systemd_service:
     name: nftables

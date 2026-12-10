@@ -14,7 +14,7 @@ table inet filter {
     type ipv4_addr
     flags interval
     auto-merge
-    elements = { {{ firewall_ssh_origen | join(', ') }} }
+    elements = { {{ (firewall_ssh_origen + firewall_ssh_origen_extra) | join(', ') }} }
   }
 
   chain input {

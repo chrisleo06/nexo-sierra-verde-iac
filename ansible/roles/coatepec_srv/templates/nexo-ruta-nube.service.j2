@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Ruta hacia la nube ({{ ruta_nube_red }}) a través del extremo WireGuard del laboratorio ({{ ruta_nube_via }}).
+# Es más específica que la red 10.10.0.0/16 de la interfaz del laboratorio, por eso tiene prioridad.
+[Unit]
+Description=NEXO ruta hacia la nube por el tunel de Xalapa
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ip route replace {{ ruta_nube_red }} via {{ ruta_nube_via }}
+ExecStop=/usr/sbin/ip route del {{ ruta_nube_red }} via {{ ruta_nube_via }}
+
+[Install]
+WantedBy=multi-user.target

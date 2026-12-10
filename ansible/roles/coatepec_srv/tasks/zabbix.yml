@@ -15,34 +15,93 @@
     group: root
     mode: "0755"
 
-- name: Configuración del agente Zabbix (activo + pasivo hacia cor-mon01)
+# ---------- Modo agent2: el agente del equipo (rol common_zabbix_agent de C) ----------
+- name: Quitar el agente clásico para que no ocupe el puerto 10050
+  ansible.builtin.apt:
+    name: zabbix-agent
+    state: absent
+    purge: true
+  when: zabbix_agente_tipo == 'agent2'
+
+- name: Instalar zabbix-agent2 (el rol común de C lo configura después)
+  ansible.builtin.apt:
+    name: zabbix-agent2
+    state: present
+  when: zabbix_agente_tipo == 'agent2'
+
+- name: Carpeta de logs que usa la configuración del rol común (LogFile=/var/log/zabbix/...)
+  ansible.builtin.file:
+    path: /var/log/zabbix
+    state: directory
+    owner: zabbix
+    group: zabbix
+    mode: "0755"
+  when: zabbix_agente_tipo == 'agent2'
+
+- name: Carpeta de parámetros adicionales de zabbix-agent2
+  ansible.builtin.file:
+    path: /etc/zabbix/zabbix_agent2.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: zabbix_agente_tipo == 'agent2'
+
+- name: Elementos personalizados de la sede Coatepec (zabbix-agent2)
+  ansible.builtin.template:
+    src: zabbix-nexo-coatepec.conf.j2
+    dest: /etc/zabbix/zabbix_agent2.d/nexo_coatepec.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: zabbix_agente_tipo == 'agent2'
+  notify: Reiniciar zabbix-agent2
+
+# ---------- Modo classic: agente propio ----------
+- name: Quitar zabbix-agent2 si se usa el agente clásico
+  ansible.builtin.apt:
+    name: zabbix-agent2
+    state: absent
+    purge: true
+  when: zabbix_agente_tipo == 'classic'
+
+- name: Instalar zabbix-agent clásico
+  ansible.builtin.apt:
+    name: zabbix-agent
+    state: present
+  when: zabbix_agente_tipo == 'classic'
+
+- name: Configuración del agente Zabbix clásico (activo + pasivo hacia cor-mon01)
   ansible.builtin.template:
     src: zabbix_agentd.conf.j2
     dest: /etc/zabbix/zabbix_agentd.conf
     owner: root
     group: root
     mode: "0644"
+  when: zabbix_agente_tipo == 'classic'
   notify: Reiniciar zabbix-agent
 
-- name: Carpeta de parámetros adicionales del agente
+- name: Carpeta de parámetros adicionales del agente clásico
   ansible.builtin.file:
     path: /etc/zabbix/zabbix_agentd.conf.d
     state: directory
     owner: root
     group: root
     mode: "0755"
+  when: zabbix_agente_tipo == 'classic'
 
-- name: Elementos personalizados de la sede Coatepec
+- name: Elementos personalizados de la sede Coatepec (agente clásico)
   ansible.builtin.template:
     src: zabbix-nexo-coatepec.conf.j2
     dest: /etc/zabbix/zabbix_agentd.conf.d/nexo_coatepec.conf
     owner: root
     group: root
     mode: "0644"
+  when: zabbix_agente_tipo == 'classic'
   notify: Reiniciar zabbix-agent
 
 - name: Agente Zabbix activo
   ansible.builtin.systemd_service:
-    name: zabbix-agent
+    name: "{{ 'zabbix-agent2' if zabbix_agente_tipo == 'agent2' else 'zabbix-agent' }}"
     enabled: true
     state: started
